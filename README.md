@@ -22,6 +22,25 @@ code or data: the synth engine, phoneme tables and pronunciation rules were
 written from scratch. It does not sound identical, and it is not meant to be
 a drop-in replacement.
 
+## Hear it
+
+The [`demos`](demos) folder has recordings made with the commands in
+[`demos/make.sh`](demos/make.sh):
+
+| File | What it is |
+| --- | --- |
+| [`speech-default.wav`](demos/speech-default.wav) | the default voice |
+| [`speech-robot.wav`](demos/speech-robot.wav) | `--voice robot` |
+| [`speech-giant.wav`](demos/speech-giant.wav) | `--voice giant` |
+| [`speech-elf.wav`](demos/speech-elf.wav) | `--voice elf` |
+| [`speech-clean-16bit.wav`](demos/speech-clean-16bit.wav) | `--bits 16`, no crunch |
+| [`song.wav`](demos/song.wav) | the example song from note tags |
+| [`song-midi-vibrato-glide.wav`](demos/song-midi-vibrato-glide.wav) | the same tune from MIDI, with vibrato and slides |
+| [`song-midi-harmony.wav`](demos/song-midi-harmony.wav) | the tune in major chords |
+| [`fx-stutter-downsample.wav`](demos/fx-stutter-downsample.wav) | `--stutter 1/4 --downsample 3` |
+| [`fx-gate-fifths.wav`](demos/fx-gate-fifths.wav) | `--gate 1/4 --harmony fifth` |
+| [`fx-reverse-1bit.wav`](demos/fx-reverse-1bit.wav) | `--reverse --bits 1` |
+
 ## Build
 
 ```sh
