@@ -50,7 +50,7 @@ impl<'a> Rd<'a> {
 
 #[derive(Default)]
 struct Track {
-    notes: Vec<(u64, u64, u8)>, // start tick, end tick, key
+    notes: Vec<(u64, u64, u8, u8)>, // start tick, end tick, key, velocity
     lyrics: Vec<(u64, String)>,
     tempo: Option<(u64, u32)>,
 }
@@ -60,7 +60,7 @@ fn track(d: &[u8]) -> Result<Track, String> {
     let mut t = Track::default();
     let mut now = 0u64;
     let mut status = 0u8;
-    let mut active: Option<(u64, u8)> = None;
+    let mut active: Option<(u64, u8, u8)> = None;
     while r.p < d.len() {
         now += r.var()?;
         let mut b = r.u8()?;
@@ -79,15 +79,15 @@ fn track(d: &[u8]) -> Result<Track, String> {
                 let key = r.u8()?;
                 let vel = r.u8()?;
                 let on = b & 0xf0 == 0x90 && vel > 0;
-                if on || active.is_some_and(|(_, k)| k == key) {
-                    if let Some((start, k)) = active.take() {
+                if on || active.is_some_and(|(_, k, _)| k == key) {
+                    if let Some((start, k, v)) = active.take() {
                         if now > start {
-                            t.notes.push((start, now, k));
+                            t.notes.push((start, now, k, v));
                         }
                     }
                 }
                 if on {
-                    active = Some((now, key));
+                    active = Some((now, key, vel));
                 }
             }
             0xa0 | 0xb0 | 0xe0 => {
@@ -117,16 +117,16 @@ fn track(d: &[u8]) -> Result<Track, String> {
             },
         }
     }
-    if let Some((start, k)) = active {
+    if let Some((start, k, v)) = active {
         if now > start {
-            t.notes.push((start, now, k));
+            t.notes.push((start, now, k, v));
         }
     }
     Ok(t)
 }
 
 /// Split lyrics into syllables at spaces and hyphens, keeping `[RAW PHONEMES]` whole.
-fn syllables(text: &str) -> Vec<String> {
+pub fn syllables(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut raw = false;
@@ -192,9 +192,11 @@ pub fn to_markup(data: &[u8], lyrics: &str, which: Option<usize>) -> Result<Song
         .ok_or_else(|| format!("--track {pick}: the file only has {} track(s) with notes", melodic.len()))?;
 
     let words = syllables(lyrics);
+    // velocity becomes loudness, relative to the loudest note
+    let loudest = t.notes.iter().map(|n| n.3).max().unwrap_or(127).max(1) as f64;
     let mut out = String::new();
     let mut cursor = 0u64;
-    for (i, &(start, end, key)) in t.notes.iter().enumerate() {
+    for (i, &(start, end, key, vel)) in t.notes.iter().enumerate() {
         if start > cursor {
             out.push_str(&format!("<r:{}> ", num((start - cursor) as f64 / div as f64)));
         }
@@ -205,7 +207,9 @@ pub fn to_markup(data: &[u8], lyrics: &str, which: Option<usize>) -> Result<Song
         };
         let syl = syl.filter(|s| !s.is_empty()).unwrap_or_else(|| "la".into());
         let hz = 440.0 * 2f32.powf((key as f32 - 69.0) / 12.0);
-        out.push_str(&format!("<{}:{}>{} ", note_name(hz), num((end - start) as f64 / div as f64), syl));
+        let vol = (vel as f64 / loudest * 100.0).round() / 100.0;
+        let vol = if vol < 1.0 { format!(" vol={}", num(vol.max(0.05))) } else { String::new() };
+        out.push_str(&format!("<{}:{}{vol}>{} ", note_name(hz), num((end - start) as f64 / div as f64), syl));
         cursor = end;
     }
     Ok(Song { markup: out.trim_end().to_string(), bpm, notes: t.notes.len(), track: pick, tracks: melodic.len() })

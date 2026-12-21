@@ -13,6 +13,7 @@ pub mod phonemes;
 pub mod play;
 pub mod reciter;
 pub mod render;
+pub mod settings;
 pub mod wav;
 
 pub use fx::Fx;
@@ -108,7 +109,7 @@ impl Zack {
         let mut cur: Vec<Token> = Vec::new();
         let mut label = String::new();
         let mut ctx: Option<Token> = None; // untimed note still in force
-        let mut hz: Option<f32> = None;
+        let mut last_note: Option<(f32, markup::NoteFx)> = None;
         let mut timed = false;
         let has_sound = |c: &[Token]| c.iter().any(|t| matches!(t, Token::Phon { .. }));
         let mut flush = |cur: &mut Vec<Token>, label: &mut String| {
@@ -131,9 +132,13 @@ impl Zack {
         };
         for t in tokens {
             match t {
-                Token::Note { hz: h, beats } => {
+                Token::Note { hz: h, beats, .. } => {
                     flush(&mut cur, &mut label);
-                    hz = h;
+                    if let (Some(h), Token::Note { fx, .. }) = (h, t) {
+                        last_note = Some((h, fx));
+                    } else {
+                        last_note = None;
+                    }
                     timed = beats.is_some();
                     ctx = if timed { None } else { h.map(|_| t) };
                     if timed {
@@ -143,7 +148,7 @@ impl Zack {
                 Token::Rest(_) => {
                     flush(&mut cur, &mut label);
                     timed = false;
-                    ctx = hz.map(|h| Token::Note { hz: Some(h), beats: None });
+                    ctx = last_note.map(|(h, fx)| Token::Note { hz: Some(h), beats: None, fx });
                 }
                 Token::Pause(_) => {
                     if !timed {

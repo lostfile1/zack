@@ -254,11 +254,11 @@ fn midi_melody() {
         96,
     );
     let song = zack::midi::to_markup(&f, "hel-lo [W ER1 L D]", None).unwrap();
-    assert_eq!(song.markup, "<c4:1>hel <r:1> <e4:2>lo <g4:0.5>[W ER1 L D]");
+    assert_eq!(song.markup, "<c4:1>hel <r:1> <e4:2>lo <g4:0.5 vol=0.9>[W ER1 L D]");
     assert!((song.bpm.unwrap() - 100.0).abs() < 0.01);
     // no lyrics: every note gets "la"
     let song = zack::midi::to_markup(&f, "", None).unwrap();
-    assert_eq!(song.markup, "<c4:1>la <r:1> <e4:2>la <g4:0.5>la");
+    assert_eq!(song.markup, "<c4:1>la <r:1> <e4:2>la <g4:0.5 vol=0.9>la");
     // and it renders to exactly 4.5 beats
     let mut z = Zack::new();
     z.opts.bpm = 100.0;
@@ -266,4 +266,124 @@ fn midi_melody() {
     assert_eq!(s.len(), (4.5 * 0.6 * 22050.0f64).round() as usize);
     assert!(zack::midi::to_markup(b"nope", "", None).is_err());
     assert!(zack::midi::to_markup(&f, "", Some(2)).is_err());
+}
+
+// ---------------------------------------------------------------- per-note expression
+
+#[test]
+fn expression_words_parse_and_print() {
+    let z = Zack::new();
+    let src = "<c4:1 vib slide=120 vol=0.5 acc>la <d4:1 novib noslide>la <e4 vib=0.8>la <>talk";
+    let p = z.phonemes(src).unwrap();
+    assert!(p.starts_with("<c4:1 vib slide=120 vol=0.5 acc> [L AA1] <d4:1 novib noslide>"), "{p}");
+    assert!(p.contains("<e4 vib=0.8>"), "{p}");
+    let strip = |t: Vec<zack::Token>| t.into_iter().filter(|t| !matches!(t, zack::Token::Word(_))).collect::<Vec<_>>();
+    assert_eq!(strip(z.tokens(src).unwrap()), strip(z.tokens(&p).unwrap()));
+    for bad in ["<c4 wobble>", "<c4 vol=9>", "<r:1 vib>", "<c4 vib=-1>", "<c4 slide=x>"] {
+        assert!(z.tokens(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn expression_shapes_the_sound() {
+    let mut z = Zack::new();
+    z.opts.bpm = 60.0;
+    let frames = |z: &Zack, src: &str| zack::render::plan(&z.tokens(src).unwrap(), &z.voice, &z.opts);
+    let at = |f: &[zack::render::Frame], sample: u32| {
+        let mut pos = 0;
+        f.iter().find(|fr| { pos += fr.len; pos > sample }).unwrap().clone()
+    };
+    // plain: steady pitch and gain
+    let f = frames(&z, "<a3:2>[AA]");
+    assert!((at(&f, 30000).pitch - 220.0).abs() < 0.01);
+    // vib on one note only
+    let f = frames(&z, "<a3:2 vib>[AA] <a3:2>[AA]");
+    let wob: Vec<f32> = (15000..40000).step_by(300).map(|s| at(&f, s).pitch).collect();
+    assert!(wob.iter().any(|p| *p > 224.0) && wob.iter().any(|p| *p < 216.0));
+    assert!((at(&f, 44100 + 30000).pitch - 220.0).abs() < 0.01, "the next note is steady");
+    // novib beats the global setting
+    z.opts.vibrato = 1.0;
+    let f = frames(&z, "<a3:2 novib>[AA]");
+    assert!((at(&f, 30000).pitch - 220.0).abs() < 0.01);
+    z.opts.vibrato = 0.0;
+    // slide on one note only
+    let f = frames(&z, "<a3:1>[AA] <a4:1 slide=400>[AA] <a3:1>[AA]");
+    assert!(at(&f, 22060 + 2000).pitch < 300.0, "slides up into the second note");
+    assert!((at(&f, 44100 + 500).pitch - 220.0).abs() < 0.01, "jumps into the third");
+    // vol and accent
+    let f = frames(&z, "<a3:1 vol=0.5>[AA] <a3:1 acc>[AA]");
+    assert!((at(&f, 10000).gain - 0.5).abs() < 1e-6);
+    assert!(at(&f, 22050 + 200).gain > 1.4);
+    assert!((at(&f, 22050 + 15000).gain - 1.0).abs() < 0.01);
+    // and a quieter note really is quieter
+    z.opts.bits = 16;
+    let s = z.say("<a3:1>[AA] <a3:1 vol=0.25>[AA]").unwrap();
+    let peak = |s: &[i16]| s.iter().map(|v| v.unsigned_abs()).max().unwrap() as f32;
+    let ratio = peak(&s[25000..40000]) / peak(&s[3000..18000]);
+    assert!((ratio - 0.25).abs() < 0.05, "{ratio}");
+}
+
+#[test]
+fn hold_frame_is_in_the_vowel() {
+    let z = Zack::new();
+    let t = z.tokens("<c4>day").unwrap();
+    let (f, hold) = zack::render::plan_hold(&t, &z.voice, &z.opts);
+    let h = hold.unwrap();
+    assert!(f[h].voiced && f[h].a[0] > 0.9, "{:?}", f[h]);
+    assert!(h > 3 && h + 3 < f.len());
+    assert!(zack::render::plan_hold(&z.tokens("[S]").unwrap(), &z.voice, &z.opts).1.is_none());
+}
+
+// ---------------------------------------------------------------- settings and saved voices
+
+#[test]
+fn settings_apply_and_describe() {
+    use zack::settings::{apply, describe, split_options, Rng, Saved};
+    let mut z = Zack::new();
+    let (saved, mut rng) = (Saved::default(), Rng(7));
+    assert_eq!(describe(&z), "");
+    for (n, v) in split_options("--voice robot --pitch 80 --bits 8 --harmony maj --stutter 1/4 --reverse").unwrap() {
+        apply(&mut z, &n, v.as_deref(), &saved, &mut rng).unwrap();
+    }
+    assert_eq!(describe(&z), "--pitch 80 --speed 0.95 --bits 8 --monotone --harmony 0,4,7 --stutter 0.25:1 --reverse");
+    // a description applied to a fresh Zack gives the same description
+    let mut w = Zack::new();
+    for (n, v) in split_options(&describe(&z)).unwrap() {
+        apply(&mut w, &n, v.as_deref(), &saved, &mut rng).unwrap();
+    }
+    assert_eq!(describe(&w), describe(&z));
+    apply(&mut z, "reverse", Some("off"), &saved, &mut rng).unwrap();
+    apply(&mut z, "harmony", Some("off"), &saved, &mut rng).unwrap();
+    assert!(!describe(&z).contains("reverse") && !describe(&z).contains("harmony"));
+    for (n, v) in [("pitch", Some("abc")), ("pitch", Some("5000")), ("wobble", Some("1")), ("voice", Some("nobody")), ("pitch", None)] {
+        assert!(apply(&mut z, n, v, &saved, &mut rng).is_err(), "{n}");
+    }
+}
+
+#[test]
+fn saved_and_random_voices() {
+    use zack::settings::{apply, check_voice_name, describe, Rng, Saved};
+    let text = "; my voices\ndeep = --pitch 70 --throat 0.85\nloop = --voice loop\n";
+    let saved = Saved::parse(text);
+    let mut rng = Rng(42);
+    let mut z = Zack::new();
+    z.voice.mouth = 1.3; // a saved voice starts from the default voice
+    apply(&mut z, "voice", Some("deep"), &saved, &mut rng).unwrap();
+    assert_eq!(describe(&z), "--pitch 70 --throat 0.85");
+    assert!(apply(&mut z, "voice", Some("loop"), &saved, &mut rng).unwrap_err().contains("itself"));
+    // saving replaces an entry and keeps everything else
+    let new = saved.with("deep", "--pitch 60", text);
+    assert_eq!(new, "; my voices\nloop = --voice loop\ndeep = --pitch 60\n");
+    assert_eq!(Saved::default().with("x", "--bits 2", ""), "; Zack saved voices. Use one with: zack --voice NAME \"text\"\nx = --bits 2\n");
+    assert!(check_voice_name("robot").is_err() && check_voice_name("random").is_err() && check_voice_name("a b").is_err());
+    assert!(check_voice_name("my-voice_2").is_ok());
+    // random voices differ, stay in range, and can be told apart
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..20 {
+        apply(&mut z, "voice", Some("random"), &saved, &mut rng).unwrap();
+        assert!((60.0..=220.0).contains(&z.voice.pitch) && (0.8..=1.25).contains(&z.voice.speed));
+        assert!((0.8..=1.35).contains(&z.voice.mouth) && (0.8..=1.25).contains(&z.voice.throat));
+        seen.insert(zack::settings::describe_voice(&z));
+    }
+    assert!(seen.len() > 15);
 }

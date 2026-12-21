@@ -7,7 +7,8 @@
 //! `voice=robot;pitch=110;bits=4`. Buffer 1 holds a MIDI file.
 
 use std::cell::RefCell;
-use zack::{voice_preset, Fx, Options, Voice, Zack};
+use zack::settings::{self, Rng, Saved};
+use zack::{Fx, Options, Voice, Zack};
 
 #[derive(Default)]
 struct State {
@@ -61,42 +62,22 @@ fn configure(z: &mut Zack, settings: &str) -> Result<Option<usize>, String> {
     z.harmony.clear();
     let mut track = None;
     let pairs: Vec<(&str, &str)> = settings.split(';').filter_map(|p| p.split_once('=')).map(|(k, v)| (k.trim(), v.trim())).collect();
+    let (saved, mut rng) = (Saved::default(), Rng(1));
     // the preset goes first so the sliders can override it
-    if let Some((_, name)) = pairs.iter().find(|(k, _)| *k == "voice") {
-        z.voice = voice_preset(name).ok_or_else(|| format!("no voice called '{name}'"))?;
-    }
-    for (k, v) in pairs {
-        let num = |lo: f32, hi: f32| v.parse::<f32>().map(|n| n.clamp(lo, hi)).map_err(|_| format!("{k}: '{v}' is not a number"));
-        match k {
-            "voice" => {}
-            "pitch" => z.voice.pitch = num(20.0, 1000.0)?,
-            "speed" => z.voice.speed = num(0.1, 10.0)?,
-            "mouth" => z.voice.mouth = num(0.3, 3.0)?,
-            "throat" => z.voice.throat = num(0.3, 3.0)?,
-            "monotone" => z.voice.monotone = z.voice.monotone || v == "1",
-            "rate" => z.opts.rate = num(8000.0, 96000.0)? as u32,
-            "bits" => z.opts.bits = num(1.0, 16.0)? as u8,
-            "bpm" => z.opts.bpm = num(10.0, 1000.0)?,
-            "transpose" => z.opts.transpose = num(-48.0, 48.0)?,
-            "vibrato" => z.opts.vibrato = num(0.0, 12.0)?,
-            "vibrato_rate" => z.opts.vibrato_rate = num(0.1, 40.0)?,
-            "glide" => z.opts.glide = num(0.0, 5000.0)?,
-            "downsample" => z.fx.downsample = num(1.0, 64.0)? as u32,
-            "reverse" => z.fx.reverse = v == "1",
-            "gate" => z.fx.gate = Some(num(0.01, 64.0)?),
-            "stutter" => {
-                let (a, b) = v.split_once(':').unwrap_or((v, "1"));
-                let p = |s: &str| s.parse::<f32>().map(|n| n.clamp(0.01, 64.0)).map_err(|_| format!("stutter: '{v}' is not a length"));
-                z.fx.stutter = Some((p(a)?, p(b)?));
-            }
-            "harmony" => {
-                for part in v.split(',').filter(|p| !p.is_empty()).take(8) {
-                    z.harmony.push(part.parse::<f32>().map_err(|_| format!("harmony: '{part}' is not a number"))?.clamp(-36.0, 36.0));
-                }
-            }
-            "track" => track = Some(num(1.0, 1000.0)? as usize),
-            _ => return Err(format!("unknown setting '{k}'")),
+    let mut ordered = pairs.clone();
+    ordered.sort_by_key(|(k, _)| *k != "voice");
+    for (k, v) in ordered {
+        if k == "track" {
+            track = Some(v.parse::<usize>().map_err(|_| format!("track: '{v}' is not a number"))?.clamp(1, 1000));
+            continue;
         }
+        let name = k.replace('_', "-");
+        let value = if settings::FLAGS.contains(&name.as_str()) {
+            Some(if v == "1" { "on" } else { "off" })
+        } else {
+            Some(v)
+        };
+        settings::apply(z, &name, value, &saved, &mut rng)?;
     }
     Ok(track)
 }
@@ -180,6 +161,10 @@ mod tests {
         put(0, b"pitch=abc\nhello");
         assert_eq!(zack_run(0), 1);
         assert!(text().contains("pitch"));
+
+        put(0, b"pitch=5000\nhello");
+        assert_eq!(zack_run(0), 1);
+        assert!(text().contains("out of range"));
         assert_eq!(zack_pcm_len(), 0);
 
         put(0, b"\n   ");

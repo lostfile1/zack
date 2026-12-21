@@ -18,11 +18,37 @@ pub enum Token {
     Word(u32),
     Phon { id: usize, stress: bool },
     Pause(PauseKind),
-    /// `<c4>`, `<c4:2>`, `<>`: set the pitch (None = back to speech) and,
+    /// `<c4>`, `<c4:2 vib>`, `<>`: set the pitch (None = back to speech) and,
     /// with `beats`, sing everything up to the next tag in exactly that time.
-    Note { hz: Option<f32>, beats: Option<f32> },
+    Note { hz: Option<f32>, beats: Option<f32>, fx: NoteFx },
     /// `<r:1>`: silence for that many beats.
     Rest(f32),
+}
+
+/// Per-note expression, written as words after the note in a tag:
+/// `<c4:1 vib slide vol=0.6 acc>`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoteFx {
+    /// Vibrato depth in semitones. `Some(0.0)` turns it off for this note and
+    /// `Some(DEFAULT)` means "the usual amount".
+    pub vib: Option<f32>,
+    /// Slide into this note over this many milliseconds; same conventions.
+    pub slide: Option<f32>,
+    /// Loudness, 1.0 = normal.
+    pub vol: f32,
+    /// Hit the start of the note harder.
+    pub accent: bool,
+}
+
+impl NoteFx {
+    /// Stands for "the usual amount" in `vib` and `slide`.
+    pub const DEFAULT: f32 = -1.0;
+}
+
+impl Default for NoteFx {
+    fn default() -> Self {
+        NoteFx { vib: None, slide: None, vol: 1.0, accent: false }
+    }
 }
 
 /// "c4", "f#3", "bb2" -> Hz (A4 = 440).
@@ -73,17 +99,65 @@ pub fn beats(s: &str) -> Option<f32> {
     (v.is_finite() && v > 0.0).then_some(v)
 }
 
-fn tag(body: &str) -> Result<Token, String> {
-    let bad = || format!("bad tag <{body}>: use <c4>, <c#4:1>, <r:1/2> or <>");
-    let (note, len) = match body.split_once(':') {
-        Some((n, l)) => (n.trim(), Some(beats(l).ok_or_else(bad)?)),
-        None => (body.trim(), None),
+fn flag(word: &str, fx: &mut NoteFx) -> Option<()> {
+    let (k, v) = match word.split_once('=') {
+        Some((k, v)) => (k, Some(v.parse::<f32>().ok().filter(|n| n.is_finite() && *n >= 0.0)?)),
+        None => (word, None),
     };
+    match (k.to_ascii_lowercase().as_str(), v) {
+        ("vib", Some(n)) if n <= 12.0 => fx.vib = Some(n),
+        ("vib", None) => fx.vib = Some(NoteFx::DEFAULT),
+        ("novib", None) => fx.vib = Some(0.0),
+        ("slide", Some(n)) if n <= 5000.0 => fx.slide = Some(n),
+        ("slide", None) => fx.slide = Some(NoteFx::DEFAULT),
+        ("noslide", None) => fx.slide = Some(0.0),
+        ("vol", Some(n)) if n <= 2.0 => fx.vol = n,
+        ("acc" | "accent", None) => fx.accent = true,
+        _ => return None,
+    }
+    Some(())
+}
+
+fn tag(body: &str) -> Result<Token, String> {
+    let bad = || format!("bad tag <{body}>: use <c4>, <c#4:1>, <c4:1 vib slide vol=0.5 acc>, <r:1/2> or <>");
+    let mut words = body.split_whitespace();
+    let head = words.next().unwrap_or("");
+    let (note, len) = match head.split_once(':') {
+        Some((n, l)) => (n, Some(beats(l).ok_or_else(bad)?)),
+        None => (head, None),
+    };
+    let mut fx = NoteFx::default();
+    for w in words {
+        flag(w, &mut fx).ok_or_else(|| format!("bad tag <{body}>: '{w}' is not one of vib, vib=0.5, novib, slide, slide=80, noslide, vol=0.7, acc"))?;
+    }
     if note.eq_ignore_ascii_case("r") {
+        if fx != NoteFx::default() {
+            return Err(format!("bad tag <{body}>: a rest takes no expression words"));
+        }
         return Ok(Token::Rest(len.ok_or_else(bad)?));
     }
     let hz = if note.is_empty() { None } else { Some(note_hz(note).ok_or_else(bad)?) };
-    Ok(Token::Note { hz, beats: len })
+    Ok(Token::Note { hz, beats: len, fx })
+}
+
+/// The expression words of a tag, as written: " vib slide=80 vol=0.5 acc".
+pub fn fx_words(fx: &NoteFx) -> String {
+    let mut s = String::new();
+    let amount = |name: &str, off: &str, v: Option<f32>, s: &mut String| match v {
+        None => {}
+        Some(0.0) => s.push_str(&format!(" {off}")),
+        Some(n) if n == NoteFx::DEFAULT => s.push_str(&format!(" {name}")),
+        Some(n) => s.push_str(&format!(" {name}={n}")),
+    };
+    amount("vib", "novib", fx.vib, &mut s);
+    amount("slide", "noslide", fx.slide, &mut s);
+    if fx.vol != 1.0 {
+        s.push_str(&format!(" vol={}", fx.vol));
+    }
+    if fx.accent {
+        s.push_str(" acc");
+    }
+    s
 }
 
 fn raw(body: &str, out: &mut Vec<Token>) -> Result<(), String> {
@@ -135,7 +209,7 @@ pub fn to_markup(tokens: &[Token]) -> String {
     let mut fresh = false;
     for t in tokens {
         let item = match *t {
-            Token::Note { hz, beats } => {
+            Token::Note { hz, beats, fx } => {
                 if open {
                     s.push(']');
                     open = false;
@@ -149,6 +223,9 @@ pub fn to_markup(tokens: &[Token]) -> String {
                 }
                 if let Some(b) = beats {
                     s.push_str(&format!(":{b}"));
+                }
+                if hz.is_some() {
+                    s.push_str(&fx_words(&fx));
                 }
                 s.push('>');
                 continue;
