@@ -1,0 +1,143 @@
+# Zack
+
+An old-school speech synthesizer for modern hardware.
+
+Zack makes the buzzy, crunchy robot voice of early-80s home computer
+text-to-speech, in the spirit of SAM (Software Automatic Mouth). It is for
+people who want that sound today: in a terminal, in a game, or in a track.
+
+- Single small binary, no dependencies, builds anywhere Rust does
+- Writes ordinary WAV files (or pipes them to your audio player)
+- Voice controls: pitch, speed, mouth, throat, plus presets
+- Singing mode with note names and beat lengths, **sample-exact** so it loops
+  cleanly in a DAW
+- Adjustable crunch: 4-bit by default, anything from 2 to 16 bits
+- Pronunciation is plain text files you can edit
+
+Zack is a clean-room project in the same *style* as SAM. It contains no SAM
+code or data: the synth engine, phoneme tables and pronunciation rules were
+written from scratch. It does not sound identical, and it is not meant to be
+a drop-in replacement.
+
+## Build
+
+```sh
+cargo build --release
+./target/release/zack "hello world"      # writes out.wav
+```
+
+## Speak
+
+```sh
+zack "I am Zack. Do you want to play a game?"
+zack -o greeting.wav "welcome back"
+zack --voice robot "system online"
+zack --pitch 70 --speed 0.8 --throat 0.85 "I am very large"
+echo "piped text works too" | zack -o - | aplay        # Linux
+zack -o - "hello mac" | play -t wav -                   # sox
+```
+
+| Option | What it does | Default |
+| --- | --- | --- |
+| `--voice NAME` | preset: `zack` `robot` `elf` `giant` `granny` `alien` | `zack` |
+| `--pitch HZ` | speaking pitch | 110 |
+| `--speed X` | 2.0 is twice as fast | 1.0 |
+| `--mouth X` | mouth shape (scales formant 2) | 1.0 |
+| `--throat X` | throat size (scales formant 1) | 1.0 |
+| `--monotone` | no intonation | off |
+| `--rate HZ` | sample rate | 22050 |
+| `--bits N` | resolution, 2 to 16 | 4 |
+
+For a cleaner voice use `--bits 8` or higher. For maximum grit try
+`--bits 3 --rate 11025`.
+
+## Fix a pronunciation
+
+English spelling is a mess and Zack's rules are simple, so it will get words
+wrong. Three ways to fix that:
+
+1. See what Zack thinks: `zack --phonemes "lazy engine"` prints
+   `[L EY1 Z IY | EH1 N JH AX N]`.
+2. Type phonemes directly in square brackets, anywhere in the text:
+   `zack "welcome to [T EH1 R AX V OY D]"`. A `1` marks the stressed vowel.
+3. Keep a word list and load it with `--dict`
+   (see [`examples/words.txt`](examples/words.txt)).
+
+`zack --list-phonemes` shows all of them:
+
+```
+IY bEEt   IH bIt    EH bEt    AE bAt    AA fAther  AH bUt   AO bOUGHt
+UH bOOk   UW bOOt   ER bIRd   AX sofA   EY bAIt    AY bIte  OY bOY
+AW nOW    OW bOAt   W Wet     Y Yes     R Red      L Let    M Man
+N Not     NG siNG   S Sit     SH SHip   F Fat      TH THin  HH Hat
+Z Zoo     ZH viSion V Van     DH THen   P Pat      T Top    K Kit
+B Bat     D Dog     G Got     CH CHip   JH Jam
+```
+
+## Sing
+
+Put a note in angle brackets and Zack holds that pitch:
+
+```sh
+zack "<c3> all on one note <g3> now up a fifth <> and back to talking"
+```
+
+Add a length in beats and Zack sings in time. Everything up to the next tag
+is squeezed or stretched (by holding the vowel) to last exactly that long:
+
+```sh
+zack --bpm 120 "<c4:1>I <e4:1>am <g4:2>Zack <r:1> <c5:4>yeah"
+zack -f examples/song.txt --bpm 120 -o theme.wav
+```
+
+| Tag | Meaning |
+| --- | --- |
+| `<c4>` | speak on C4 from here on |
+| `<f#3:1>` | sing the next syllable on F#3 for 1 beat |
+| `<bb2:1/2>` | flats and fractions work |
+| `<r:2>` | rest for 2 beats |
+| `<>` | back to normal speech |
+
+Tips for music:
+
+- **One tag per syllable.** Split words yourself: `<c4:1>hel <d4:1>lo`. If a
+  split piece is mispronounced, use phonemes: `<c4:1>[HH EH] <d4:1>[L OW]`.
+- **Timing is exact.** A line of notes adding up to 8 beats is exactly 8
+  beats of audio at any tempo or sample rate, so renders drop straight onto
+  the grid. Timing drift from one note is corrected on the next.
+- `--transpose N` shifts every sung note by N semitones.
+- `--rate 44100` or `48000` matches most projects. The crunch comes from
+  `--bits`, not the sample rate.
+- Render at `--bits 16` if you would rather add your own bitcrusher later.
+- A single phoneme makes a usable oscillator: `zack --bpm 60 "<a2:4>[AA]"`.
+- In song files, lines starting with `;` are comments.
+
+## Use it as a library
+
+```rust
+let mut zack = zack::Zack::new();
+zack.voice = zack::voice_preset("robot").unwrap();
+zack.opts.rate = 44100;
+let samples: Vec<i16> = zack.say("<c4:1>hel <e4:1>lo").unwrap();
+```
+
+## How it works
+
+1. **Reciter** (`src/reciter.rs`): text becomes phonemes using a dictionary
+   of exceptions ([`data/dict.txt`](data/dict.txt)), then suffix stripping,
+   then letter-to-sound rules ([`data/rules.txt`](data/rules.txt)).
+2. **Planner** (`src/render.rs`): each phoneme is one or more formant
+   targets ([`src/phonemes.rs`](src/phonemes.rs)). Targets are laid out in
+   10 ms frames, glided into each other, and given a pitch contour.
+3. **Synth** (`src/render.rs`): three oscillators (two sines and a square)
+   sit on the formant frequencies and have their phase reset at every
+   glottal pulse, which is where the buzz comes from. Hiss is 1-bit
+   shift-register noise through a resonator. The result is crushed to the
+   chosen bit depth.
+
+All three stages are small and meant to be hacked on. The data files are
+compiled into the binary, so rebuild after editing them.
+
+## License
+
+MIT

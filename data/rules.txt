@@ -1,0 +1,259 @@
+; Zack letter-to-sound rules.
+;
+;   left[match]right=PHONEMES
+;
+; Rules are tried top to bottom; the first one whose [match] sits at the
+; current letter and whose context fits wins. Context symbols:
+;   (space)  word boundary        #  one vowel letter (a e i o u y)
+;   ^  one consonant letter       :  zero or more consonant letters
+;   +  one of e, i, y             anything else is a literal letter
+; Lines starting with ';' are comments. Leading spaces matter.
+
+; ---------------------------------------------------------------- A
+ [a] =AX
+w[ar]=AO R
+[ation]=EY SH AX N
+[air]=EH R
+[are] =EH R
+[ar]=AA R
+[augh]=AO
+[au]=AO
+[aw]=AO
+[ay]=EY
+[ai]=EY
+[alk]=AO K
+[all]=AO L
+#:[al] =AX L
+[ange]=EY N JH
+[a]ble =EY
+[a]ste=EY
+[a]^e =EY
+[a]^es =EY
+[a]^ed =EY
+[a]^ing =EY
+w[a]^^=AA
+qu[a]=AA
+#:[a] =AX
+[a]=AE
+; ---------------------------------------------------------------- B
+[bb]=B
+m[b] =
+[b]=B
+; ---------------------------------------------------------------- C
+[ch]=CH
+[ck]=K
+[cial]=SH AX L
+[cious]=SH AX S
+[cian]=SH AX N
+[cc]+=K S
+[c]+=S
+[c]=K
+; ---------------------------------------------------------------- D
+[dge]=JH
+[dd]=D
+[d]=D
+; ---------------------------------------------------------------- E
+ :[e] =IY
+#:[e] =
+c[es] =IH Z
+s[es] =IH Z
+x[es] =IH Z
+z[es] =IH Z
+g[es] =IH Z
+ch[es] =IH Z
+sh[es] =IH Z
+#:[e]s =
+t[ed] =IH D
+d[ed] =IH D
+#:p[ed] =T
+#:k[ed] =T
+#:f[ed] =T
+#:s[ed] =T
+#:x[ed] =T
+#:h[ed] =T
+#:c[ed] =T
+#:^[ed] =D
+#:[e]ful=
+#:[e]ment=
+#:[e]less=
+#:[e]ness=
+#:[e]ly =
+[ee]=IY
+[ear]^=ER
+[ear]=IH R
+[ea]=IY
+[eer]=IH R
+[ere] =IH R
+[err]=EH R
+[er]=ER
+[ew]=UW
+[eigh]=EY
+c[ei]=IY
+[ei]=EY
+[ey] =IY
+[ey]=EY
+[eu]=Y UW
+[e]^e =IY
+[ever]=EH V ER
+#:[el] =AX L
+#:[en] =AX N
+[e]=EH
+; ---------------------------------------------------------------- F
+[ful] =F AX L
+[ff]=F
+[f]=F
+; ---------------------------------------------------------------- G
+[giv]=G IH V
+[get]=G EH T
+[gir]=G ER
+[gift]=G IH F T
+ [gh]=G
+[gh]=
+[gg]=G
+[gu]ar=G
+[gu]+=G
+ [gn]=N
+[g]+=JH
+[g]=G
+; ---------------------------------------------------------------- H
+[h]#=HH
+[h]=
+; ---------------------------------------------------------------- I
+ [i] =AY
+[igh]=AY
+[ign] =AY N
+[ind] =AY N D
+[ild] =AY L D
+ ^[ie]=AY
+[ie]=IY
+[ire] =AY ER
+[ir]=ER
+#:t[ive] =IH V
+#:s[ive] =IH V
+[ious]=IY AX S
+[ia]=IY AX
+[io]=IY OW
+[i]^e =AY
+[i]^es =AY
+[i]^ed =AY
+[i]=IH
+; ---------------------------------------------------------------- J K L M
+[j]=JH
+ [kn]=N
+[k]=K
+#:^[le] =AX L
+#:^[les] =AX L Z
+#:^[led] =AX L D
+[ll]=L
+[l]=L
+[mm]=M
+[m]=M
+; ---------------------------------------------------------------- N
+[ng]e =N JH
+[ng]=NG
+[nn]=N
+[n]k=NG
+[n]=N
+; ---------------------------------------------------------------- O
+ [o] =OW
+[oo]k=UH
+[oo]=UW
+[ough]t=AO
+[ough]=OW
+[ould]=UH D
+[our]=AO R
+[ous] =AX S
+[ou]=AW
+[own] =AW N
+[ow] =OW
+[ow]=AW
+[oy]=OY
+[oi]=OY
+[oa]=OW
+[oe] =OW
+w[or]=ER
+[other]=AH DH ER
+[ore]=AO R
+[or]=AO R
+[o]^e =OW
+[o]^es =OW
+[o]^ed =OW
+[o]ld=OW
+[o]st =OW
+[o] =OW
+#:^[on] =AX N
+[o]=AA
+; ---------------------------------------------------------------- P Q R
+[ph]=F
+[pp]=P
+ [ps]=S
+[p]=P
+[qu]=K W
+[q]=K
+[rr]=R
+[r]=R
+; ---------------------------------------------------------------- S
+[sh]=SH
+[ssion]=SH AX N
+n[sion]=SH AX N
+[sion]=ZH AX N
+[sure]=ZH ER
+[sch]=S K
+[ss]=S
+[sc]+=S
+#[s]#=Z
+u[s] =S
+p[s] =S
+t[s] =S
+k[s] =S
+f[s] =S
+pe[s] =S
+te[s] =S
+ke[s] =S
+fe[s] =S
+#:[s] =Z
+[s]=S
+; ---------------------------------------------------------------- T
+[tion]=SH AX N
+[tial]=SH AX L
+[tious]=SH AX S
+[ture]=CH ER
+[tch]=CH
+#[ther]=DH ER
+[th]=TH
+[tt]=T
+[t]=T
+; ---------------------------------------------------------------- U
+ [u] =Y UW
+ [uni]=Y UW N IH
+[ur]=ER
+#:^[ue] =Y UW
+[ue] =UW
+[ui]=UW
+[u]ll =UH
+r[u]^e =UW
+l[u]^e =UW
+j[u]^e =UW
+[u]^e =Y UW
+r[u]^#=UW
+l[u]^#=UW
+j[u]^#=UW
+s[u]^#=UW
+[u]^#=Y UW
+[u] =UW
+[u]=AH
+; ---------------------------------------------------------------- V W X Y Z
+[v]=V
+ [wr]=R
+[wh]=W
+[w]=W
+ [x]=Z
+[x]=K S
+ [y]=Y
+#:^[y] =IY
+[y] =AY
+[y]^e =AY
+[y]#=Y
+[y]=IH
+[zz]=Z
+[z]=Z

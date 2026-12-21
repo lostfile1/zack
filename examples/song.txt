@@ -1,0 +1,8 @@
+; Zack's theme. Render with:
+;   zack -f examples/song.txt --bpm 120 -o theme.wav
+; Each <note:beats> tag sings the syllable after it for exactly that long.
+
+<c4:1>I <e4:1>am <g4:2>Zack <r:1>
+<a4:1/2>the <a4:1/2>sing <g4:1>ing <e4:1>ma <c4:2>[SH IY1 N] <r:1>
+<c4:1>I <e4:1>speak <g4:2>loud <r:1>
+<a4:1/2>and <a4:1/2>I <g4:1>stay <e4:1>in <d4:1>the <c4:3>key

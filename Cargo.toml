@@ -1,0 +1,22 @@
+[package]
+name = "zack"
+version = "0.1.0"
+edition = "2021"
+description = "Old-school 8-bit style formant speech synthesizer for modern hardware, with a singing mode for music"
+license = "MIT"
+readme = "README.md"
+keywords = ["speech", "tts", "synth", "retro", "music"]
+categories = ["multimedia::audio", "command-line-utilities"]
+
+[lib]
+name = "zack"
+path = "src/lib.rs"
+
+[[bin]]
+name = "zack"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

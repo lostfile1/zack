@@ -1,0 +1,3 @@
+; Extra pronunciations for --dict. Format: word=PHONEMES (1 = stressed vowel)
+teravoid=T EH1 R AX V OY D
+phosphor=F AA1 S F ER
