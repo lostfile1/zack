@@ -7,7 +7,7 @@ text-to-speech, in the spirit of SAM (Software Automatic Mouth). It is for
 people who want that sound today: in a terminal, in a game, or in a track.
 
 - Single small binary, no dependencies, builds anywhere Rust does
-- Writes ordinary WAV files (or pipes them to your audio player)
+- Speaks out loud straight from the terminal, or writes ordinary WAV files
 - Voice controls: pitch, speed, mouth, throat, plus presets
 - Singing mode with note names and beat lengths, **sample-exact** so it loops
   cleanly in a DAW
@@ -23,19 +23,26 @@ a drop-in replacement.
 
 ```sh
 cargo build --release
-./target/release/zack "hello world"      # writes out.wav
+./target/release/zack "hello world"      # says it out loud
 ```
 
 ## Speak
 
 ```sh
-zack "I am Zack. Do you want to play a game?"
-zack -o greeting.wav "welcome back"
+zack "I am Zack. Do you want to play a game?"      # out loud
 zack --voice robot "system online"
 zack --pitch 70 --speed 0.8 --throat 0.85 "I am very large"
-echo "piped text works too" | zack -o - | aplay        # Linux
-zack -o - "hello mac" | play -t wav -                   # sox
+echo "piped text works too" | zack
+zack -o greeting.wav "welcome back"                # write a file instead
+zack -o greeting.wav -p "welcome back"             # write it and play it
+zack -o - "raw wav on stdout" | aplay
 ```
+
+With no `-o`, Zack plays through your speakers. It does this with a player
+your system already has, so there is nothing extra to build: `afplay` on
+macOS, PowerShell on Windows, and on Linux the first of `pw-play`, `paplay`,
+`aplay`, `play` (sox), `ffplay` or `mpv` that works. To use something else,
+set `ZACK_PLAYER`, for example `ZACK_PLAYER="mpv --no-video" zack "hi"`.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -114,11 +121,12 @@ Tips for music:
 
 ## Use it as a library
 
-```rust
+```rust,no_run
 let mut zack = zack::Zack::new();
 zack.voice = zack::voice_preset("robot").unwrap();
 zack.opts.rate = 44100;
 let samples: Vec<i16> = zack.say("<c4:1>hel <e4:1>lo").unwrap();
+zack.speak("or just say it out loud").unwrap();
 ```
 
 ## How it works

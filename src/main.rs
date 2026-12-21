@@ -50,7 +50,8 @@ fn die(msg: &str) -> ! {
 
 fn main() {
     let mut z = Zack::new();
-    let mut out = String::from("out.wav");
+    let mut out: Option<String> = None;
+    let mut play = false;
     let mut text: Vec<String> = Vec::new();
     let mut file: Option<String> = None;
     let mut show = false;
@@ -83,7 +84,8 @@ fn main() {
                 }
                 return;
             }
-            "-o" => out = val("-o"),
+            "-o" => out = Some(val("-o")),
+            "-p" | "--play" => play = true,
             "-f" => file = Some(val("-f")),
             "--phonemes" => show = true,
             "--monotone" => monotone = true,
@@ -143,15 +145,20 @@ fn main() {
     }
 
     let samples = z.say(&input).unwrap_or_else(|e| die(&e));
-    let res = if out == "-" {
-        zack::wav::write(std::io::stdout().lock(), z.opts.rate, &samples)
-    } else {
-        std::fs::File::create(&out).and_then(|f| zack::wav::write(std::io::BufWriter::new(f), z.opts.rate, &samples))
-    };
-    if let Err(e) = res {
-        die(&format!("{out}: {e}"));
+    if let Some(out) = &out {
+        let res = if out == "-" {
+            zack::wav::write(std::io::stdout().lock(), z.opts.rate, &samples)
+        } else {
+            std::fs::File::create(out).and_then(|f| zack::wav::write(std::io::BufWriter::new(f), z.opts.rate, &samples))
+        };
+        if let Err(e) = res {
+            die(&format!("{out}: {e}"));
+        }
+        if out != "-" {
+            let _ = writeln!(std::io::stderr(), "wrote {out} ({:.2}s)", samples.len() as f32 / z.opts.rate as f32);
+        }
     }
-    if out != "-" {
-        let _ = writeln!(std::io::stderr(), "wrote {out} ({:.2}s)", samples.len() as f32 / z.opts.rate as f32);
+    if out.is_none() || play {
+        zack::play::play(z.opts.rate, &samples).unwrap_or_else(|e| die(&e));
     }
 }

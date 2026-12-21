@@ -8,6 +8,7 @@
 
 pub mod markup;
 pub mod phonemes;
+pub mod play;
 pub mod reciter;
 pub mod render;
 pub mod wav;
@@ -45,6 +46,11 @@ impl Zack {
     /// Show how Zack will pronounce the input, as markup you can edit and feed back in.
     pub fn phonemes(&self, input: &str) -> Result<String, String> {
         Ok(markup::to_markup(&self.tokens(input)?))
+    }
+
+    /// Say the input out loud through the system's audio player.
+    pub fn speak(&self, input: &str) -> Result<(), String> {
+        play::play(self.opts.rate, &self.say(input)?)
     }
 
     /// Render the input to 16-bit mono samples at `opts.rate`.
