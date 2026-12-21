@@ -1,3 +1,5 @@
 /target
+/web/target
+/web/dist
 *.wav
 !/demos/*.wav

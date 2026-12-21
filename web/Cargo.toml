@@ -1,0 +1,19 @@
+[package]
+name = "zack-web"
+version = "0.4.0"
+edition = "2021"
+description = "WebAssembly build of Zack for the browser page"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+zack = { path = ".." }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
