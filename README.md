@@ -82,8 +82,9 @@ For a cleaner voice use `--bits 8` or higher. For maximum grit try
 
 ## Fix a pronunciation
 
-English spelling is a mess and Zack's rules are simple, so it will get words
-wrong. Three ways to fix that:
+Zack knows how to say about 20,000 common English words. Anything else is
+sounded out from its spelling, which is hit and miss. Three ways to fix a
+word it gets wrong:
 
 1. See what Zack thinks: `zack --phonemes "lazy engine"` prints
    `[L EY1 Z IY | EH1 N JH AX N]`.
@@ -235,9 +236,11 @@ for (word, clip) in zack.slices("one two three").unwrap() {
 
 ## How it works
 
-1. **Reciter** (`src/reciter.rs`): text becomes phonemes using a dictionary
-   of exceptions ([`data/dict.txt`](data/dict.txt)), then suffix stripping,
-   then letter-to-sound rules ([`data/rules.txt`](data/rules.txt)).
+1. **Reciter** (`src/reciter.rs`): text becomes phonemes. It looks each word
+   up in the hand-tuned list ([`data/dict.txt`](data/dict.txt)), then in
+   20,000 common words (`data/common.txt`), then tries stripping an ending,
+   and finally sounds it out with letter-to-sound rules
+   ([`data/rules.txt`](data/rules.txt)).
 2. **Planner** (`src/render.rs`): each phoneme is one or more formant
    targets ([`src/phonemes.rs`](src/phonemes.rs)). Targets are laid out in
    10 ms frames, glided into each other, and given a pitch contour.
@@ -252,4 +255,7 @@ compiled into the binary, so rebuild after editing them.
 
 ## License
 
-MIT
+MIT. The common-word pronunciations in `data/common.txt` come from the CMU
+Pronouncing Dictionary, used under its BSD-style license
+([`data/CMUDICT-LICENSE`](data/CMUDICT-LICENSE)); `tools/build_dict.py`
+regenerates that file.

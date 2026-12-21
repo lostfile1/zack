@@ -1,5 +1,6 @@
-//! Text to phonemes: exception dictionary, suffix stripping, then
-//! letter-to-sound rules. Both data files live in `data/` and are compiled in.
+//! Text to phonemes: dictionaries first (20,000 common words plus hand-tuned
+//! exceptions), then suffix stripping, then letter-to-sound rules for
+//! anything unknown. The data files live in `data/` and are compiled in.
 
 use crate::markup::{PauseKind, Token};
 use crate::phonemes::{find, PHONEMES};
@@ -101,6 +102,8 @@ impl Default for Reciter {
 impl Reciter {
     pub fn new() -> Self {
         let mut r = Reciter { dict: HashMap::new(), rules: (0..26).map(|_| Vec::new()).collect() };
+        // common.txt is generated from the CMU dictionary; dict.txt is hand-tuned and wins
+        r.add_dict(include_str!("../data/common.txt")).expect("built-in common words");
         r.add_dict(include_str!("../data/dict.txt")).expect("built-in dictionary");
         r.add_rules(include_str!("../data/rules.txt")).expect("built-in rules");
         r
@@ -143,7 +146,9 @@ impl Reciter {
         Ok(())
     }
 
-    fn by_rules(&self, w: &str) -> Vec<Ph> {
+    /// Letter-to-sound rules only, for a lower-case a-z word. Used when the
+    /// dictionaries don't know the word.
+    pub fn by_rules(&self, w: &str) -> Vec<Ph> {
         let t = format!(" {w} ").into_bytes();
         let mut out = Vec::new();
         let mut i = 1;

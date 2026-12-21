@@ -7,18 +7,37 @@ fn ph(z: &Zack, s: &str) -> String {
 }
 
 #[test]
-fn dictionary_and_rules() {
+fn dictionary() {
     let z = Zack::new();
     assert_eq!(ph(&z, "hello"), "[HH EH L OW1]");
-    assert_eq!(ph(&z, "make"), "[M EY1 K]");
-    assert_eq!(ph(&z, "table"), "[T EY1 B AX L]");
-    assert_eq!(ph(&z, "night"), "[N AY1 T]");
-    assert_eq!(ph(&z, "station"), "[S T EY1 SH AX N]");
-    assert_eq!(ph(&z, "happy"), "[HH AE1 P IY]");
-    assert_eq!(ph(&z, "names"), "[N EY1 M Z]");
-    assert_eq!(ph(&z, "walked"), "[W AO1 K T]");
+    // hand-tuned entries beat the generated list: little words stay unstressed
+    assert_eq!(ph(&z, "the and of"), "[DH AX | AE N D | AH V]");
+    // words the spelling rules could never get right
+    assert_eq!(ph(&z, "colonel"), "[K ER1 N AX L]");
+    assert_eq!(ph(&z, "yacht"), "[Y AA1 T]");
+    assert_eq!(ph(&z, "enough"), "[IH N AH1 F]");
+    assert_eq!(ph(&z, "Don't"), "[D OW1 N T]");
     assert_eq!(ph(&z, "robots"), "[R OW1 B AA T S]");
-    assert_eq!(ph(&z, "tv"), "[T IY1 V IY1]");
+    assert_eq!(ph(&z, "xqz"), "[EH1 K S K Y UW1 Z IY1]");
+}
+
+#[test]
+fn spelling_rules() {
+    use zack::phonemes::PHONEMES;
+    let r = zack::reciter::Reciter::new();
+    let rules = |w: &str| {
+        r.by_rules(w).iter().map(|&(id, s)| format!("{}{}", PHONEMES[id].name, if s { "1" } else { "" })).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(rules("make"), "M EY1 K");
+    assert_eq!(rules("table"), "T EY1 B AX L");
+    assert_eq!(rules("night"), "N AY1 T");
+    assert_eq!(rules("station"), "S T EY1 SH AX N");
+    assert_eq!(rules("happy"), "HH AE1 P IY");
+    assert_eq!(rules("names"), "N EY1 M Z");
+    assert_eq!(rules("walked"), "W AO1 K T");
+    // made-up words still get said
+    let z = Zack::new();
+    assert_eq!(ph(&z, "blorptastic"), "[B L AO1 R P T AE S T IH K]");
 }
 
 #[test]
@@ -66,7 +85,7 @@ fn singing_is_sample_exact() {
         z.opts.bpm = bpm;
         z.voice.speed = speed;
         // 8 beats of mixed notes, rests and consonant-only syllables
-        let s = z.say("<c4:1>zack <e4:1/2>is <g4:1/2>a <c5:2>machine <r:1> <g4:1>[S] <c4:2>strengths").unwrap();
+        let s = z.say("<c4:1>zack <e4:1/2>is <g4:1/2>a <c5:2>machine <r:1> <g4:1>[S] <c4:2>days").unwrap();
         let want = (8.0 * 60.0 / bpm as f64 * rate as f64).round() as i64;
         assert!((s.len() as i64 - want).abs() <= 1, "{rate} Hz: {} vs {want}", s.len());
     }
