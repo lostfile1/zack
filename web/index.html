@@ -1,3 +1,517 @@
 <!DOCTYPE html>
-<title>Zack</title>
-<script>const WASM = "/*WASM_BASE64*/";</script>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zack speech synth</title>
+<meta name="claude:search" content="Zack is an old-school robot voice synthesizer in the style of early 1980s home computer text-to-speech. Type text, press Speak and hear it, then change the voice, the bit-crush, and add notes, harmony, stutter and other effects to make it sing. It looks like a beige retro computer with a blue screen. Also known as a retro TTS, speech synth or talking computer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=VT323&display=swap" rel="stylesheet">
+<style>
+/* One visual world: a beige early-80s home computer. A dark bezel holds a blue screen; controls are keycaps and sliders on the case. */
+:root{color-scheme:light;--case:#d3ccbb;--case-lo:#b9b19e;--case-hi:#e6e0d1;--ink:#26221c;--ink-soft:#5a5347;
+--key:#37322b;--key-top:#4b453c;--key-text:#f1ecdf;--screen:#372f9e;--screen-text:#c6c0ff;--signal:#c93f28;--led:#3fbf5c;
+--font-screen:'VT323','Courier New',monospace;--font-body:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--case);color:var(--ink);font:400 15px/1.5 var(--font-body);-webkit-text-size-adjust:100%}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:22px}
+h1,h2,p{margin:0}
+h2{font:600 12px/1.2 var(--font-body);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
+:focus-visible{outline:3px solid var(--signal);outline-offset:2px}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.plate{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.name{display:flex;align-items:center;gap:12px}
+.stripes{display:grid;grid-template-rows:repeat(4,6px);width:34px;border-radius:2px;overflow:hidden}
+.stripes i:nth-child(1){background:#c93f28}.stripes i:nth-child(2){background:#e0a12c}.stripes i:nth-child(3){background:#3f9a54}.stripes i:nth-child(4){background:#372f9e}
+h1{font:400 54px/.8 var(--font-screen);letter-spacing:.06em}
+.model{font-size:12px;color:var(--ink-soft);letter-spacing:.08em;text-transform:uppercase}
+.power{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft)}
+.led{width:10px;height:10px;border-radius:50%;background:var(--case-lo);box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+.led.on{background:var(--led);box-shadow:0 0 6px var(--led)}
+.led.err{background:var(--signal);box-shadow:0 0 6px var(--signal)}
+</style>
+<header class="plate">
+  <div class="name">
+    <span class="stripes" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <div>
+      <h1>ZACK</h1>
+      <p class="model">Speech synthesizer</p>
+    </div>
+  </div>
+  <div class="power"><span class="led" id="led"></span><span id="power">Starting</span></div>
+</header>
+
+<style>
+.bezel{background:var(--key);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 2px 0 var(--case-hi),inset 0 2px 6px rgba(0,0,0,.5)}
+#text{display:block;width:100%;min-height:170px;resize:vertical;border:0;border-radius:8px;padding:14px 16px;background:var(--screen);color:var(--screen-text);font:400 24px/1.15 var(--font-screen);caret-color:#fff}
+#text::selection{background:var(--screen-text);color:var(--screen)}
+#scope{display:block;width:100%;height:64px;border-radius:8px;background:var(--screen)}
+.keys{display:flex;flex-wrap:wrap;gap:10px}
+.key{font:600 13px/1 var(--font-body);letter-spacing:.1em;text-transform:uppercase;color:var(--key-text);background:var(--key-top);border:0;border-radius:7px;padding:14px 16px;cursor:pointer;box-shadow:0 4px 0 #1d1a16,0 5px 6px rgba(0,0,0,.25)}
+.key:active{transform:translateY(3px);box-shadow:0 1px 0 #1d1a16}
+.key.go{background:var(--signal);flex:1 1 140px}
+.key:disabled{opacity:.45;cursor:default}
+.key[hidden]{display:none}
+#status{min-height:1.5em;font-size:13px;color:var(--ink-soft)}
+#status.err{color:#8f2415;font-weight:500}
+</style>
+<section aria-label="Text to speak">
+  <div class="bezel">
+    <label for="text" class="sr">Text for Zack to say</label>
+    <textarea id="text" maxlength="6000" spellcheck="false" autocapitalize="off" autocomplete="off">Hello. I am Zack. Type anything here and press speak.</textarea>
+    <canvas id="scope" aria-hidden="true"></canvas>
+    <div class="keys">
+      <button class="key go" id="speak" type="button" disabled>Speak</button>
+      <button class="key" id="stop" type="button" disabled>Stop</button>
+      <button class="key" id="save" type="button" disabled>Save WAV</button>
+      <button class="key" id="phon" type="button" disabled>Phonemes</button>
+    </div>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+</section>
+<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}section{display:flex;flex-direction:column;gap:10px}</style>
+
+<style>
+#phonbox{background:var(--case-hi);border:1px solid var(--case-lo);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+#phonbox[hidden]{display:none}
+#phonout{margin:0;font:400 14px/1.5 var(--font-body);white-space:pre-wrap;word-break:break-word}
+.plain{align-self:flex-start;font:500 13px/1 var(--font-body);color:var(--ink);background:none;border:1px solid var(--ink-soft);border-radius:6px;padding:9px 12px;cursor:pointer}
+</style>
+<section id="phonbox" hidden aria-label="Phonemes">
+  <h2>How Zack will say it</h2>
+  <pre id="phonout"></pre>
+  <button class="plain" id="phonuse" type="button">Edit these sounds in the screen</button>
+</section>
+
+<style>
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:500 13px/1 var(--font-body);color:var(--ink);background:var(--case-hi);border:1px solid var(--case-lo);border-radius:999px;padding:10px 14px;cursor:pointer}
+.chip:hover{border-color:var(--ink-soft)}
+</style>
+<section aria-labelledby="h-try">
+  <h2 id="h-try">Try one</h2>
+  <div class="chips">
+    <button class="chip" type="button" data-ex="hello">Greeting</button>
+    <button class="chip" type="button" data-ex="robot">Robot alert</button>
+    <button class="chip" type="button" data-ex="giant">Giant</button>
+    <button class="chip" type="button" data-ex="song">Song</button>
+    <button class="chip" type="button" data-ex="chord">Chords</button>
+    <button class="chip" type="button" data-ex="glitch">Glitch</button>
+  </div>
+</section>
+
+<style>
+.panel{border-top:2px solid var(--case-lo);box-shadow:0 -1px 0 var(--case-hi) inset;padding-top:16px;gap:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 28px}
+.ctl{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;min-width:0}
+.ctl label{font-size:13px}
+.ctl output{font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink-soft)}
+.ctl input[type=range],.ctl select,.ctl input[type=number],.ctl input[type=file]{grid-column:1/-1;width:100%;min-width:0}
+input[type=range]{-webkit-appearance:none;appearance:none;height:28px;background:none;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--case-lo);box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--case-lo);box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:26px;margin-top:-10px;border-radius:4px;background:var(--key-top);box-shadow:0 2px 0 #1d1a16}
+input[type=range]::-moz-range-thumb{width:18px;height:26px;border:0;border-radius:4px;background:var(--key-top);box-shadow:0 2px 0 #1d1a16}
+select,input[type=number]{font:400 14px/1.2 var(--font-body);color:var(--ink);background:var(--case-hi);border:1px solid var(--case-lo);border-radius:6px;padding:9px 10px}
+input[type=file]{font:400 13px/1.2 var(--font-body);color:var(--ink)}
+.check{display:flex;align-items:center;gap:10px;font-size:13px}
+.check input{width:20px;height:20px;accent-color:var(--key)}
+.note{font-size:13px;color:var(--ink-soft);max-width:65ch}
+</style>
+<section class="panel" aria-labelledby="h-voice">
+  <h2 id="h-voice">Voice</h2>
+  <div class="grid">
+    <div class="ctl"><label for="voice">Preset</label><span></span>
+      <select id="voice">
+        <option value="zack" selected>Zack, the default</option>
+        <option value="robot">Robot, low and flat</option>
+        <option value="elf">Elf, small and quick</option>
+        <option value="giant">Giant, huge and slow</option>
+        <option value="granny">Granny, high and unhurried</option>
+        <option value="alien">Alien, wrong-shaped head</option>
+      </select></div>
+    <div class="ctl"><label for="pitch">Pitch</label><output for="pitch" data-unit=" Hz">110 Hz</output><input id="pitch" type="range" min="40" max="320" step="1" value="110"></div>
+    <div class="ctl"><label for="speed">Speed</label><output for="speed" data-unit="×">1×</output><input id="speed" type="range" min="0.5" max="2" step="0.01" value="1"></div>
+    <div class="ctl"><label for="mouth">Mouth</label><output for="mouth">1</output><input id="mouth" type="range" min="0.6" max="1.6" step="0.01" value="1"></div>
+    <div class="ctl"><label for="throat">Throat</label><output for="throat">1</output><input id="throat" type="range" min="0.6" max="1.6" step="0.01" value="1"></div>
+    <label class="check" for="monotone"><input id="monotone" type="checkbox">Monotone, no rise and fall</label>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="h-crunch">
+  <h2 id="h-crunch">Crunch</h2>
+  <div class="grid">
+    <div class="ctl"><label for="bits">Resolution</label><output for="bits" data-unit=" bit">4 bit</output><input id="bits" type="range" min="1" max="16" step="1" value="4"></div>
+    <div class="ctl"><label for="downsample">Sample hold</label><output for="downsample" data-unit="×">1×</output><input id="downsample" type="range" min="1" max="16" step="1" value="1"></div>
+  </div>
+  <p class="note">Four bits is the classic sound. One bit is a square-wave rasp; sixteen is clean. Sample hold adds lo-fi grit.</p>
+</section>
+
+<section class="panel" aria-labelledby="h-music">
+  <h2 id="h-music">Music</h2>
+  <div class="grid">
+    <div class="ctl"><label for="bpm">Tempo</label><output for="bpm" data-unit=" bpm">120 bpm</output><input id="bpm" type="range" min="40" max="240" step="1" value="120"></div>
+    <div class="ctl"><label for="transpose">Transpose</label><output for="transpose" data-unit=" st">0 st</output><input id="transpose" type="range" min="-24" max="24" step="1" value="0"></div>
+    <div class="ctl"><label for="vibrato">Vibrato</label><output for="vibrato" data-unit=" st">0 st</output><input id="vibrato" type="range" min="0" max="1.5" step="0.05" value="0"></div>
+    <div class="ctl"><label for="glide">Slide between notes</label><output for="glide" data-unit=" ms">0 ms</output><input id="glide" type="range" min="0" max="300" step="5" value="0"></div>
+    <div class="ctl"><label for="harmony">Harmony</label><span></span>
+      <select id="harmony">
+        <option value="" selected>One voice</option>
+        <option value="0,7">Fifth</option>
+        <option value="0,12">Octave</option>
+        <option value="-12,0">Octave below</option>
+        <option value="0,4,7">Major chord</option>
+        <option value="0,3,7">Minor chord</option>
+        <option value="0,5,7">Sus4 chord</option>
+        <option value="0,4,7,11">Major seventh</option>
+        <option value="0,3,7,10">Minor seventh</option>
+        <option value="0,3,6">Diminished</option>
+      </select></div>
+    <div class="ctl"><label for="stutter">Stutter</label><span></span>
+      <select id="stutter">
+        <option value="" selected>Off</option>
+        <option value="0.5:1">Loop the first half of each beat</option>
+        <option value="0.25:1">Loop the first quarter of each beat</option>
+        <option value="0.125:1">Loop the first eighth of each beat</option>
+        <option value="0.25:2">Loop a quarter beat every 2 beats</option>
+      </select></div>
+    <div class="ctl"><label for="gate">Gate</label><span></span>
+      <select id="gate">
+        <option value="" selected>Off</option>
+        <option value="0.5">Mute every other half beat</option>
+        <option value="0.25">Mute every other quarter beat</option>
+        <option value="0.125">Mute every other eighth beat</option>
+      </select></div>
+    <label class="check" for="reverse"><input id="reverse" type="checkbox">Play backwards</label>
+  </div>
+  <p class="note">Vibrato, slides and tempo act on sung notes. Stutter and gate follow the tempo, and never change the length.</p>
+</section>
+
+<section class="panel" aria-labelledby="h-midi">
+  <h2 id="h-midi">Sing a MIDI file</h2>
+  <div class="grid">
+    <div class="ctl"><label for="midi">Melody (.mid)</label><span></span><input id="midi" type="file" accept=".mid,.midi,audio/midi"></div>
+    <div class="ctl"><label for="track">Track</label><span></span><input id="track" type="number" min="1" max="64" step="1" value="1" inputmode="numeric"></div>
+  </div>
+  <p class="note">Type the lyrics in the screen first, one syllable per note, with hyphens inside words: <b>ro-bot voi-ces</b>. Then choose the file. Zack swaps the screen for the finished score, which you can edit. With no lyrics, every note is sung as la.</p>
+</section>
+
+<style>
+.sheet{width:100%;border-collapse:collapse;font-size:13px}
+.sheet th{text-align:left;font-weight:500;white-space:nowrap;padding:7px 14px 7px 0;vertical-align:top}
+.sheet td{padding:7px 0;vertical-align:top;color:var(--ink-soft)}
+.sheet tr+tr th,.sheet tr+tr td{border-top:1px solid var(--case-lo)}
+.scroll{overflow-x:auto}
+footer{font-size:13px;color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:6px 18px}
+</style>
+<section class="panel" aria-labelledby="h-how">
+  <h2 id="h-how">Writing for Zack</h2>
+  <div class="scroll">
+    <table class="sheet">
+      <tr><th>hello world</th><td>Plain text. Punctuation makes pauses and shapes the pitch.</td></tr>
+      <tr><th>[HH EH L OW1]</th><td>Exact sounds. A 1 marks the stressed vowel. Press Phonemes to see any text this way.</td></tr>
+      <tr><th>&lt;c4&gt; la la &lt;&gt;</th><td>Speak on the note C4. An empty tag goes back to talking.</td></tr>
+      <tr><th>&lt;c4:1&gt;hel &lt;e4:2&gt;lo</th><td>Sing. Each syllable lasts exactly that many beats.</td></tr>
+      <tr><th>&lt;f#3:1/2&gt;</th><td>Sharps, flats (bb3) and fractions of a beat.</td></tr>
+      <tr><th>&lt;r:1&gt;</th><td>Rest for one beat.</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>
+  <span>Zack is open source.</span>
+  <a href="https://github.com/lostfile1/zack">Source and command-line version on GitHub</a>
+</footer>
+
+</main>
+
+<script>
+const WASM_B64 = "/*WASM_BASE64*/";
+const RATE = 44100;
+const $ = id => document.getElementById(id);
+const VOICES = {
+  zack:   {pitch: 110, speed: 1,    mouth: 1,    throat: 1,    monotone: false},
+  robot:  {pitch: 92,  speed: 0.95, mouth: 1,    throat: 1,    monotone: true},
+  elf:    {pitch: 190, speed: 1.15, mouth: 1.15, throat: 1.12, monotone: false},
+  giant:  {pitch: 62,  speed: 0.8,  mouth: 0.85, throat: 0.85, monotone: false},
+  granny: {pitch: 165, speed: 0.88, mouth: 1.06, throat: 1.1,  monotone: false},
+  alien:  {pitch: 140, speed: 1,    mouth: 1.35, throat: 0.8,  monotone: false},
+};
+const SONG = "<c4:1>I <e4:1>am <g4:2>Zack <r:1>\n<a4:1/2>the <a4:1/2>sing <g4:1>ing <e4:1>ma <c4:2>[SH IY1 N] <r:1>\n<c4:1>I <e4:1>speak <g4:2>loud <r:1>\n<a4:1/2>and <a4:1/2>I <g4:1>stay <e4:1>in <d4:1>the <c4:3>key";
+const EXAMPLES = {
+  hello:  {text: "Hello. I am Zack. Type anything here and press speak."},
+  robot:  {text: "Warning. System online. All robots report to the main frame.", voice: "robot"},
+  giant:  {text: "I am very large. Do you want to play a game?", voice: "giant"},
+  song:   {text: SONG, vibrato: 0.4, glide: 60},
+  chord:  {text: "<c3:2>all <e3:2>to <g3:4>[G EH1 DH ER]", bpm: 100, harmony: "0,4,7", vibrato: 0.3},
+  glitch: {text: "<c4:1>break <c4:1>it <g4:2>down <c4:1>break <c4:1>it <e4:2>up", bpm: 160, bits: 3, downsample: 3, stutter: "0.25:1"},
+};
+
+let wasm = null, audio = null, source = null, pcm = null, peaks = null, startedAt = 0, raf = 0;
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+function say(msg, bad) {
+  const s = $("status");
+  s.textContent = msg;
+  s.classList.toggle("err", !!bad);
+}
+function power(label, cls) {
+  $("power").textContent = label;
+  $("led").className = "led " + cls;
+}
+
+// ---- engine
+function put(which, bytes) {
+  const p = wasm.zack_buf(which, bytes.length);
+  new Uint8Array(wasm.memory.buffer, p, bytes.length).set(bytes);
+}
+function run(mode, settings, text) {
+  put(0, enc.encode(settings + "\n" + text));
+  const failed = wasm.zack_run(mode);
+  const out = dec.decode(new Uint8Array(wasm.memory.buffer, wasm.zack_text(), wasm.zack_text_len()));
+  if (failed) throw new Error(out);
+  return out;
+}
+function settings() {
+  const v = id => $(id).value;
+  const s = ["rate=" + RATE];
+  for (const k of ["pitch", "speed", "mouth", "throat", "bits", "bpm", "transpose", "vibrato", "glide"]) s.push(k + "=" + v(k));
+  if ($("monotone").checked) s.push("monotone=1");
+  if ($("reverse").checked) s.push("reverse=1");
+  if (+v("downsample") > 1) s.push("downsample=" + v("downsample"));
+  for (const k of ["harmony", "stutter", "gate"]) if (v(k)) s.push(k + "=" + v(k));
+  return s.join(";");
+}
+function render() {
+  run(0, settings(), $("text").value);
+  return new Int16Array(wasm.memory.buffer, wasm.zack_pcm(), wasm.zack_pcm_len()).slice();
+}
+
+// ---- sound
+function stop() {
+  if (source) {
+    source.onended = null;
+    try { source.stop(); } catch (e) {}
+    source = null;
+  }
+  cancelAnimationFrame(raf);
+  $("stop").disabled = true;
+  power("Ready", "on");
+  draw(-1);
+}
+function speak() {
+  if (!wasm) return;
+  stop();
+  try {
+    pcm = render();
+  } catch (e) {
+    pcm = null;
+    peaks = null;
+    draw(-1);
+    $("save").disabled = true;
+    say(e.message, true);
+    return;
+  }
+  measure();
+  $("save").disabled = false;
+  const secs = pcm.length / RATE;
+  say(secs.toFixed(2) + " seconds of sound.");
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    const buf = audio.createBuffer(1, pcm.length, RATE);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+    source = audio.createBufferSource();
+    source.buffer = buf;
+    source.connect(audio.destination);
+    source.onended = stop;
+    source.start();
+    startedAt = audio.currentTime;
+    $("stop").disabled = false;
+    power("Speaking", "on");
+    const tick = () => {
+      draw((audio.currentTime - startedAt) / secs);
+      raf = requestAnimationFrame(tick);
+    };
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) tick();
+  } catch (e) {
+    say("The sound was made, but this browser would not play it.", true);
+  }
+}
+
+// ---- scope
+function measure() {
+  const c = $("scope"), dpr = window.devicePixelRatio || 1;
+  c.width = Math.max(1, Math.round(c.clientWidth * dpr));
+  c.height = Math.max(1, Math.round(c.clientHeight * dpr));
+  const n = c.width;
+  peaks = new Float32Array(n * 2);
+  if (!pcm) return;
+  const step = pcm.length / n;
+  for (let x = 0; x < n; x++) {
+    let lo = 0, hi = 0;
+    const end = Math.min(pcm.length, Math.ceil((x + 1) * step));
+    for (let i = Math.floor(x * step); i < end; i++) {
+      if (pcm[i] < lo) lo = pcm[i];
+      if (pcm[i] > hi) hi = pcm[i];
+    }
+    peaks[x * 2] = lo / 32768;
+    peaks[x * 2 + 1] = hi / 32768;
+  }
+}
+function draw(progress) {
+  const c = $("scope"), g = c.getContext("2d"), w = c.width, h = c.height, mid = h / 2;
+  const css = getComputedStyle(document.documentElement);
+  g.fillStyle = css.getPropertyValue("--screen");
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = css.getPropertyValue("--screen-text");
+  if (!peaks || !pcm) {
+    g.globalAlpha = 0.5;
+    g.fillRect(0, Math.round(mid), w, 1);
+    g.globalAlpha = 1;
+    return;
+  }
+  const head = progress >= 0 && progress <= 1 ? Math.round(progress * w) : -1;
+  for (let x = 0; x < w; x++) {
+    const lo = peaks[x * 2], hi = peaks[x * 2 + 1];
+    g.globalAlpha = head < 0 || x <= head ? 1 : 0.45;
+    g.fillRect(x, mid - hi * mid * 0.95, 1, Math.max(1, (hi - lo) * mid * 0.95));
+  }
+  g.globalAlpha = 1;
+  if (head >= 0) {
+    g.fillStyle = "#fff";
+    g.fillRect(head, 0, Math.max(1, Math.round(w / 400)), h);
+  }
+}
+
+// ---- saving
+function wavBlob(samples) {
+  const b = new ArrayBuffer(44 + samples.length * 2), d = new DataView(b);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) d.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); d.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVEfmt ");
+  d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, RATE, true); d.setUint32(28, RATE * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true);
+  str(36, "data"); d.setUint32(40, samples.length * 2, true);
+  new Int16Array(b, 44).set(samples);
+  return new Blob([b], {type: "audio/wav"});
+}
+function save() {
+  if (!pcm) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(wavBlob(pcm));
+  a.download = "zack.wav";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// ---- controls
+function readout(el) {
+  const out = document.querySelector('output[for="' + el.id + '"]');
+  if (out) out.textContent = (+el.value) + (out.dataset.unit || "");
+}
+function set(id, value) {
+  const el = $(id);
+  if (el.type === "checkbox") el.checked = !!value;
+  else el.value = value;
+  readout(el);
+}
+function applyVoice(name) {
+  const v = VOICES[name];
+  if (!v) return;
+  for (const k of ["pitch", "speed", "mouth", "throat", "monotone"]) set(k, v[k]);
+}
+function resetAll() {
+  for (const el of document.querySelectorAll("main input, main select")) {
+    if (el.type === "file") continue;
+    if (el.type === "checkbox") el.checked = el.defaultChecked;
+    else if (el.tagName === "SELECT") el.value = [...el.options].find(o => o.defaultSelected).value;
+    else el.value = el.defaultValue;
+    readout(el);
+  }
+}
+function example(name) {
+  const ex = EXAMPLES[name];
+  resetAll();
+  if (ex.voice) { set("voice", ex.voice); applyVoice(ex.voice); }
+  for (const [k, v] of Object.entries(ex)) if (k !== "voice") set(k, v);
+  $("phonbox").hidden = true;
+  speak();
+}
+function phonemes() {
+  try {
+    $("phonout").textContent = run(1, settings(), $("text").value) || "(nothing to say)";
+    $("phonbox").hidden = false;
+    say("");
+  } catch (e) {
+    say(e.message, true);
+  }
+}
+async function midi(file) {
+  if (!file || !wasm) return;
+  try {
+    put(1, new Uint8Array(await file.arrayBuffer()));
+    const typed = $("text").value;
+    const lyrics = typed.includes("<") ? "" : typed;
+    const out = run(2, "track=" + ($("track").value || 1), lyrics);
+    const nl = out.indexOf("\n");
+    const info = Object.fromEntries(out.slice(0, nl).split(";").map(p => p.split("=")));
+    $("text").value = out.slice(nl + 1);
+    if (info.bpm) set("bpm", Math.min(240, Math.max(40, Math.round(+info.bpm))));
+    say(info.notes + " notes from track " + info.track + " of " + info.tracks + ". Press Speak to hear it.");
+    $("phonbox").hidden = true;
+  } catch (e) {
+    say(file.name + ": " + e.message, true);
+  }
+  $("midi").value = "";
+}
+
+for (const el of document.querySelectorAll("input[type=range]")) el.addEventListener("input", () => readout(el));
+$("voice").addEventListener("change", e => applyVoice(e.target.value));
+$("speak").addEventListener("click", speak);
+$("stop").addEventListener("click", stop);
+$("save").addEventListener("click", save);
+$("phon").addEventListener("click", phonemes);
+$("phonuse").addEventListener("click", () => { $("text").value = $("phonout").textContent; $("phonbox").hidden = true; });
+$("midi").addEventListener("change", e => midi(e.target.files[0]));
+$("text").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); speak(); } });
+for (const c of document.querySelectorAll(".chip")) c.addEventListener("click", () => example(c.dataset.ex));
+addEventListener("resize", () => { if (pcm) { measure(); draw(-1); } });
+
+// Inside Claude, pages cannot start a WAV download, so the key is left out there.
+if (window.claude) $("save").hidden = true;
+
+(async () => {
+  measure();
+  draw(-1);
+  if (WASM_B64.length < 100) {
+    power("Not built", "err");
+    say("This page has no speech engine yet. Build it with: sh web/build.sh", true);
+    return;
+  }
+  try {
+    const bin = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+    const {instance} = await WebAssembly.instantiate(bin, {});
+    wasm = instance.exports;
+    for (const id of ["speak", "phon"]) $(id).disabled = false;
+    power("Ready", "on");
+    say("Press Speak. Ctrl+Enter works too.");
+  } catch (e) {
+    power("Fault", "err");
+    say("This browser could not start the speech engine.", true);
+  }
+})();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
