@@ -6,12 +6,17 @@ Zack makes the buzzy, crunchy robot voice of early-80s home computer
 text-to-speech, in the spirit of SAM (Software Automatic Mouth). It is for
 people who want that sound today: in a terminal, in a game, or in a track.
 
-- Single small binary, no dependencies, builds anywhere Rust does
+- Ready-made downloads for Windows, macOS and Linux, or build it yourself
+- A plugin for your DAW (CLAP and VST3): play it from a keyboard and it
+  sings your lyrics, one syllable per note
 - Also runs in a web browser, as one self-contained page
 - Speaks out loud straight from the terminal, or writes ordinary WAV files
-- Voice controls: pitch, speed, mouth, throat, plus presets
+- Interactive mode: type a line, hear it, change the voice, type the next
+- Voice controls: pitch, speed, mouth, throat, plus presets, random voices
+  and your own saved voices
 - Singing mode with note names and beat lengths, **sample-exact** so it loops
   cleanly in a DAW
+- Per-note expression: vibrato, slides, volume and accents on single notes
 - Music tools: sing a MIDI file, vibrato and pitch slides, stacked harmonies,
   one-WAV-per-word export for samplers, and stutter / gate / reverse /
   downsample effects
@@ -38,9 +43,27 @@ The [`demos`](demos) folder has recordings made with the commands in
 | [`song.wav`](demos/song.wav) | the example song from note tags |
 | [`song-midi-vibrato-glide.wav`](demos/song-midi-vibrato-glide.wav) | the same tune from MIDI, with vibrato and slides |
 | [`song-midi-harmony.wav`](demos/song-midi-harmony.wav) | the tune in major chords |
+| [`song-expression.wav`](demos/song-expression.wav) | per-note vibrato, slides, volume and accents |
 | [`fx-stutter-downsample.wav`](demos/fx-stutter-downsample.wav) | `--stutter 1/4 --downsample 3` |
 | [`fx-gate-fifths.wav`](demos/fx-gate-fifths.wav) | `--gate 1/4 --harmony fifth` |
 | [`fx-reverse-1bit.wav`](demos/fx-reverse-1bit.wav) | `--reverse --bits 1` |
+
+## Download
+
+Get Zack from the [releases page](https://github.com/lostfile1/zack/releases):
+
+| File | What it is |
+| --- | --- |
+| `zack-windows-x86_64.zip` | command line, Windows |
+| `zack-macos-universal.tar.gz` | command line, macOS (Intel and Apple Silicon) |
+| `zack-linux-x86_64.tar.gz` | command line, Linux (any distro) |
+| `zack-plugin-*.zip` | the DAW plugin for each system; see [plugin/README.md](plugin/README.md) |
+| `zack-web.html` | the web version: open it in any browser, works offline |
+
+Unzip the command line and run `zack` from a terminal. The builds aren't
+signed: on macOS, if the system blocks it, run `xattr -dr
+com.apple.quarantine zack` once; on Windows, choose More info, then Run
+anyway.
 
 ## Build
 
@@ -80,6 +103,51 @@ set `ZACK_PLAYER`, for example `ZACK_PLAYER="mpv --no-video" zack "hi"`.
 
 For a cleaner voice use `--bits 8` or higher. For maximum grit try
 `--bits 2`, or `--bits 1` for a pure square-wave rasp.
+
+## Interactive mode
+
+Run `zack` with nothing after it and you get a prompt. Type a line and press
+Enter to hear it; change settings as you go with commands:
+
+```
+zack> hello there
+zack> /pitch 80
+zack> /voice robot
+zack> <c4:1 vib>la <e4:1>la <g4:2 slide>laaa
+zack> /show
+  --pitch 92 --speed 0.95 --monotone
+zack> /save last-line.wav
+zack> /save-voice grumpy
+zack> /quit
+```
+
+Any option from `zack --help` works as a command without the dashes:
+`/bits 2`, `/harmony maj`, `/monotone off`, `/stutter off`. The others are
+`/again`, `/save FILE`, `/show`, `/reset`, `/phonemes TEXT`,
+`/save-voice NAME`, `/voices` and `/help`. `zack -i` starts interactive mode
+even when you also pass text or options.
+
+## Saved and random voices
+
+```sh
+zack --voice random "who am I this time"          # prints the voice it made up
+zack --save-voice grumpy --pitch 75 --throat 0.8 --speed 0.9
+zack --voice grumpy "get off my lawn"
+zack --list-voices
+```
+
+`--save-voice NAME` keeps every sound option on that command line (voice,
+crunch, music and effects) under that name. To keep a random voice you like,
+copy the options it printed into a `--save-voice` command, or use
+`/save-voice` in interactive mode. Saved voices live in a plain text file,
+one per line, which you can edit:
+
+```
+; ~/.config/zack/voices.txt  (Windows: %APPDATA%\zack\voices.txt)
+grumpy = --pitch 75 --speed 0.9 --throat 0.8
+```
+
+Set `ZACK_VOICES` to use a different file.
 
 ## Fix a pronunciation
 
@@ -129,6 +197,27 @@ zack -f examples/song.txt --bpm 120 -o theme.wav
 | `<r:2>` | rest for 2 beats |
 | `<>` | back to normal speech |
 
+### Per-note expression
+
+Words after the note change just that note:
+
+```sh
+zack "<c4:1>I <e4:1 acc>am <g4:2 vib slide>Zack <c5:2 vol=0.5 novib>yeah"
+```
+
+| Word | What it does |
+| --- | --- |
+| `vib` | vibrato on this note (0.5 semitones, or your `--vibrato` if set) |
+| `vib=0.8` | vibrato this deep, in semitones |
+| `novib` | no vibrato, even if `--vibrato` is on |
+| `slide` | slide into this note from the one before (80 ms, or your `--glide`) |
+| `slide=150` | slide over this many milliseconds |
+| `noslide` | jump straight to the note, even if `--glide` is on |
+| `vol=0.6` | loudness, from 0 to 2; 1 is normal |
+| `acc` | accent: hit the start harder |
+
+Quiet notes get crunchier at low `--bits`, as on the old hardware.
+
 Tips for music:
 
 - **One tag per syllable.** Split words yourself: `<c4:1>hel <d4:1>lo`. If a
@@ -163,6 +252,7 @@ zack --midi tune.mid --phonemes      # print the score as editable Zack markup
 - One track is sung, as a single voice. `--track 2` picks another.
 - Square brackets still work for exact phonemes: `"hel-lo [W ER1 L D]"`.
 - Notes left over after the lyrics run out are sung as "la".
+- Softer notes in the file come out quieter: velocity becomes `vol=`.
 
 ### Vibrato and slides
 
@@ -217,6 +307,14 @@ zack --bpm 160 --stutter 1/4 --downsample 3 "<c4:1>break <c4:1>it <g4:2>down"
 
 Effects run in the order downsample, stutter, gate, reverse, and never
 change the length.
+
+## Plugin
+
+The plugin puts Zack in your DAW as an instrument. Type lyrics into its
+window, then play or sequence notes: each note sings the next syllable at
+that pitch and holds the vowel while the key is down. Pitch bend, mod wheel
+vibrato and glide all work, and the lyrics start over when the song plays.
+Install steps and controls are in [plugin/README.md](plugin/README.md).
 
 ## Web version
 

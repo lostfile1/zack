@@ -137,12 +137,14 @@ input[type=file]{font:400 13px/1.2 var(--font-body);color:var(--ink)}
         <option value="giant">Giant, huge and slow</option>
         <option value="granny">Granny, high and unhurried</option>
         <option value="alien">Alien, wrong-shaped head</option>
+        <option value="random">Random, a new one each time</option>
       </select></div>
     <div class="ctl"><label for="pitch">Pitch</label><output for="pitch" data-unit=" Hz">110 Hz</output><input id="pitch" type="range" min="40" max="320" step="1" value="110"></div>
     <div class="ctl"><label for="speed">Speed</label><output for="speed" data-unit="×">1×</output><input id="speed" type="range" min="0.5" max="2" step="0.01" value="1"></div>
     <div class="ctl"><label for="mouth">Mouth</label><output for="mouth">1</output><input id="mouth" type="range" min="0.6" max="1.6" step="0.01" value="1"></div>
     <div class="ctl"><label for="throat">Throat</label><output for="throat">1</output><input id="throat" type="range" min="0.6" max="1.6" step="0.01" value="1"></div>
     <label class="check" for="monotone"><input id="monotone" type="checkbox">Monotone, no rise and fall</label>
+    <button class="plain" id="reroll" type="button">Try a random voice</button>
   </div>
 </section>
 
@@ -222,6 +224,7 @@ footer{font-size:13px;color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:6px 
       <tr><th>&lt;c4:1&gt;hel &lt;e4:2&gt;lo</th><td>Sing. Each syllable lasts exactly that many beats.</td></tr>
       <tr><th>&lt;f#3:1/2&gt;</th><td>Sharps, flats (bb3) and fractions of a beat.</td></tr>
       <tr><th>&lt;r:1&gt;</th><td>Rest for one beat.</td></tr>
+      <tr><th>&lt;g4:2 vib slide&gt;</th><td>Expression for one note: vib or vib=0.8 for vibrato, slide or slide=150 to glide in from the last note, vol=0.5 for loudness, acc to hit it harder. novib and noslide switch them off.</td></tr>
     </table>
   </div>
 </section>
@@ -245,12 +248,11 @@ const VOICES = {
   granny: {pitch: 165, speed: 0.88, mouth: 1.06, throat: 1.1,  monotone: false},
   alien:  {pitch: 140, speed: 1,    mouth: 1.35, throat: 0.8,  monotone: false},
 };
-const SONG = "<c4:1>I <e4:1>am <g4:2>Zack <r:1>\n<a4:1/2>the <a4:1/2>sing <g4:1>ing <e4:1>ma <c4:2>[SH IY1 N] <r:1>\n<c4:1>I <e4:1>speak <g4:2>loud <r:1>\n<a4:1/2>and <a4:1/2>I <g4:1>stay <e4:1>in <d4:1>the <c4:3>key";
 const EXAMPLES = {
   hello:  {text: "Hello. I am Zack. Type anything here and press speak."},
   robot:  {text: "Warning. System online. All robots report to the main frame.", voice: "robot"},
   giant:  {text: "I am very large. Do you want to play a game?", voice: "giant"},
-  song:   {text: SONG, vibrato: 0.4, glide: 60},
+  song:   {text: "<c4:1>I <e4:1 acc>am <g4:2 vib slide>Zack <r:1>\n<a4:1/2 vol=0.6>the <a4:1/2 vol=0.6>sing <g4:1 acc>ing <e4:1 slide>ma <c4:3 vib=0.7 slide=200>[SH IY1 N]", bpm: 100},
   chord:  {text: "<c3:2>all <e3:2>to <g3:4>[G EH1 DH ER]", bpm: 100, harmony: "0,4,7", vibrato: 0.3},
   glitch: {text: "<c4:1>break <c4:1>it <g4:2>down <c4:1>break <c4:1>it <e4:2>up", bpm: 160, bits: 3, downsample: 3, stutter: "0.25:1"},
 };
@@ -427,6 +429,15 @@ function set(id, value) {
   readout(el);
 }
 function applyVoice(name) {
+  if (name === "random") {
+    const r = (lo, hi, step) => Math.round((lo + Math.random() * (hi - lo)) / step) * step;
+    set("pitch", r(60, 220, 1));
+    set("speed", +r(0.8, 1.25, 0.01).toFixed(2));
+    set("mouth", +r(0.8, 1.35, 0.01).toFixed(2));
+    set("throat", +r(0.8, 1.25, 0.01).toFixed(2));
+    set("monotone", Math.random() < 0.15);
+    return;
+  }
   const v = VOICES[name];
   if (!v) return;
   for (const k of ["pitch", "speed", "mouth", "throat", "monotone"]) set(k, v[k]);
@@ -478,6 +489,7 @@ async function midi(file) {
 
 for (const el of document.querySelectorAll("input[type=range]")) el.addEventListener("input", () => readout(el));
 $("voice").addEventListener("change", e => applyVoice(e.target.value));
+$("reroll").addEventListener("click", () => { set("voice", "random"); applyVoice("random"); speak(); });
 $("speak").addEventListener("click", speak);
 $("stop").addEventListener("click", stop);
 $("save").addEventListener("click", save);

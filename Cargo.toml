@@ -1,6 +1,6 @@
 [package]
 name = "zack"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Old-school 8-bit style formant speech synthesizer for modern hardware, with a singing mode for music"
 license = "MIT"

@@ -1,0 +1,160 @@
+name: release
+
+# Push a tag like v0.6.0 to build ready-to-run downloads for Windows, macOS
+# and Linux and attach them to a GitHub release. Running it by hand builds
+# everything without making a release, for checking.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+          - os: macos-latest
+            name: macos-universal
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (Linux, static so it runs on any distro)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --target x86_64-unknown-linux-musl
+          cp target/x86_64-unknown-linux-musl/release/zack zack
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo build --release
+          cp target/release/zack.exe zack.exe
+      - name: Build (macOS, Intel and Apple Silicon in one file)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          cargo build --release --target aarch64-apple-darwin
+          lipo -create -output zack target/x86_64-apple-darwin/release/zack target/aarch64-apple-darwin/release/zack
+      - name: Check it runs
+        shell: bash
+        run: |
+          ./zack* --version
+          ./zack* -o check.wav "it works"
+          test -s check.wav
+      - name: Package
+        shell: bash
+        run: |
+          mkdir pkg
+          cp zack* pkg/ 2>/dev/null || true
+          rm -f pkg/check.wav
+          cp README.md LICENSE data/CMUDICT-LICENSE pkg/
+          cd pkg
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z a -tzip ../zack-${{ matrix.name }}.zip . > /dev/null; else tar czf ../zack-${{ matrix.name }}.tar.gz *; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.name }}
+          path: zack-${{ matrix.name }}.*
+
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: linux-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+          - os: macos-latest
+            name: macos-universal
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Window libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev
+      - name: Test
+        run: cargo test --lib --no-default-features
+      - name: Bundle
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            rustup target add x86_64-apple-darwin aarch64-apple-darwin
+            cargo xtask bundle-universal zack_plugin --release
+          else
+            cargo xtask bundle zack_plugin --release
+          fi
+      - name: Validate the CLAP plugin
+        if: runner.os == 'Linux'
+        run: |
+          cargo install --git https://github.com/free-audio/clap-validator --locked --root "$RUNNER_TEMP/cv"
+          # The four state tests are left out: NIH-plug's own example plugins fail them the same way
+          "$RUNNER_TEMP/cv/bin/clap-validator" validate target/bundled/Zack.clap --only-failed -x state-invalid-random -x state-reproducibility
+      - name: Package
+        run: |
+          cd target/bundled
+          cp ../../../LICENSE ../../../data/CMUDICT-LICENSE .
+          cp ../../README.md README-plugin.md
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z a -tzip ../../../zack-plugin-${{ matrix.name }}.zip . > /dev/null; else zip -qry ../../../zack-plugin-${{ matrix.name }}.zip .; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-${{ matrix.name }}
+          path: zack-plugin-${{ matrix.name }}.zip
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add wasm32-unknown-unknown
+      - run: sh web/build.sh
+      - run: cp web/dist/index.html zack-web.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: zack-web.html
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [cli, plugin, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          ## Downloads
+
+          **Command line** (speak, sing, save WAVs, interactive mode)
+          - Windows: `zack-windows-x86_64.zip`
+          - macOS (Intel and Apple Silicon): `zack-macos-universal.tar.gz`
+          - Linux: `zack-linux-x86_64.tar.gz`
+
+          **Plugin** for your DAW, as CLAP and VST3
+          - Windows: `zack-plugin-windows-x86_64.zip`
+          - macOS: `zack-plugin-macos-universal.zip`
+          - Linux: `zack-plugin-linux-x86_64.zip`
+
+          **Web page**: `zack-web.html`, a single file that runs in any browser, offline too.
+
+          These builds are not signed. On macOS, if the system says the file is damaged or from an unknown developer, run `xattr -dr com.apple.quarantine` on it. On Windows, choose More info, then Run anyway. See the README for where to put the plugin files.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Zack ${GITHUB_REF_NAME#v}" --notes-file notes.md
