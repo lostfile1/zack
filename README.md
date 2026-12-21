@@ -11,7 +11,10 @@ people who want that sound today: in a terminal, in a game, or in a track.
 - Voice controls: pitch, speed, mouth, throat, plus presets
 - Singing mode with note names and beat lengths, **sample-exact** so it loops
   cleanly in a DAW
-- Adjustable crunch: 4-bit by default, anything from 2 to 16 bits
+- Music tools: sing a MIDI file, vibrato and pitch slides, stacked harmonies,
+  one-WAV-per-word export for samplers, and stutter / gate / reverse /
+  downsample effects
+- Adjustable crunch: 4-bit by default, anything from 1 to 16 bits
 - Pronunciation is plain text files you can edit
 
 Zack is a clean-room project in the same *style* as SAM. It contains no SAM
@@ -53,10 +56,10 @@ set `ZACK_PLAYER`, for example `ZACK_PLAYER="mpv --no-video" zack "hi"`.
 | `--throat X` | throat size (scales formant 1) | 1.0 |
 | `--monotone` | no intonation | off |
 | `--rate HZ` | sample rate | 22050 |
-| `--bits N` | resolution, 2 to 16 | 4 |
+| `--bits N` | resolution, 1 to 16 | 4 |
 
 For a cleaner voice use `--bits 8` or higher. For maximum grit try
-`--bits 3 --rate 11025`.
+`--bits 2`, or `--bits 1` for a pure square-wave rasp.
 
 ## Fix a pronunciation
 
@@ -119,6 +122,81 @@ Tips for music:
 - A single phoneme makes a usable oscillator: `zack --bpm 60 "<a2:4>[AA]"`.
 - In song files, lines starting with `;` are comments.
 
+## Make music with it
+
+Everything here keeps sung audio exactly on the beat grid, and all of it
+can be combined.
+
+### Sing a MIDI file
+
+Give Zack a melody as a MIDI file and the lyrics as text. Each note gets one
+syllable; split words with hyphens.
+
+```sh
+zack --midi examples/theme.mid "I am Zack the sing-ing ma-chine" -o theme.wav
+zack --midi tune.mid                 # no lyrics: uses the file's own, or "la"
+zack --midi tune.mid --phonemes      # print the score as editable Zack markup
+```
+
+- The tempo comes from the file unless you pass `--bpm`.
+- One track is sung, as a single voice. `--track 2` picks another.
+- Square brackets still work for exact phonemes: `"hel-lo [W ER1 L D]"`.
+- Notes left over after the lyrics run out are sung as "la".
+
+### Vibrato and slides
+
+```sh
+zack --vibrato 0.4 "<c4:4>yeah"                    # wobble, in semitones
+zack --vibrato 0.6 --vibrato-rate 7 "<c4:4>yeah"   # faster wobble
+zack --glide 80 "<c4:1>la <g4:1>la <c5:2>la"       # slide between notes, in ms
+```
+
+Vibrato fades in shortly after each note starts, so short notes stay clean.
+
+### Harmony
+
+Stack copies of the line at other pitches:
+
+```sh
+zack --harmony maj "<c4:2>hel <g4:2>lo"     # major chord
+zack --harmony 0,7,12 "<c3:4>power"         # root, fifth, octave
+zack --harmony -12,0 "it works on speech too"
+```
+
+Names: `maj` `min` `dim` `sus4` `maj7` `min7` `fifth` `octave`. Or list
+semitone offsets yourself, up to 8 voices.
+
+### Slices for a sampler
+
+`--split` writes every word, or every sung syllable, as its own WAV:
+
+```sh
+zack --split kit "yes no go stop one two three four"
+# kit/01-yes.wav  kit/02-no.wav  kit/03-go.wav ...
+zack --split hook --bpm 140 "<c4:1>ze <e4:1>ro <g4:2>day"
+# each clip is exactly its note length at 140 bpm
+```
+
+Add `--monotone` if you want spoken words flat for re-pitching later.
+
+### Glitch effects
+
+| Option | What it does |
+| --- | --- |
+| `--stutter 1/4` | in every beat, loop the first quarter-beat |
+| `--stutter 1/8:2` | in every 2 beats, loop the first eighth |
+| `--gate 1/4` | mute every other quarter-beat |
+| `--downsample 4` | hold every 4th sample: aliased, lo-fi grit |
+| `--reverse` | play backwards |
+| `--bits 1` | one-bit square wave |
+
+```sh
+zack --bpm 160 --stutter 1/4 --downsample 3 "<c4:1>break <c4:1>it <g4:2>down"
+```
+
+Effects run in the order downsample, stutter, gate, reverse, and never
+change the length.
+
 ## Use it as a library
 
 ```rust,no_run
@@ -127,6 +205,13 @@ zack.voice = zack::voice_preset("robot").unwrap();
 zack.opts.rate = 44100;
 let samples: Vec<i16> = zack.say("<c4:1>hel <e4:1>lo").unwrap();
 zack.speak("or just say it out loud").unwrap();
+
+zack.opts.vibrato = 0.4;
+zack.harmony = vec![0.0, 4.0, 7.0];
+zack.fx.stutter = Some((0.25, 1.0));
+for (word, clip) in zack.slices("one two three").unwrap() {
+    println!("{word}: {} samples", clip.len());
+}
 ```
 
 ## How it works

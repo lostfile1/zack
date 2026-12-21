@@ -34,7 +34,7 @@ fn numbers() {
 fn markup_round_trip() {
     let z = Zack::new();
     let src = "Hello, world! <c4:1>la <r:1/2> <e4>hey<> bye?";
-    let sound = |t: Vec<zack::Token>| t.into_iter().filter(|t| *t != zack::Token::Word).collect::<Vec<_>>();
+    let sound = |t: Vec<zack::Token>| t.into_iter().filter(|t| !matches!(t, zack::Token::Word(_))).collect::<Vec<_>>();
     let a = sound(z.tokens(src).unwrap());
     let b = sound(z.tokens(&z.phonemes(src).unwrap()).unwrap());
     assert_eq!(a, b);
@@ -81,4 +81,170 @@ fn bit_depth_is_respected() {
     levels.sort_unstable();
     levels.dedup();
     assert!(levels.len() <= 15, "{} levels", levels.len());
+}
+
+// ---------------------------------------------------------------- music features
+
+fn pitch_of(s: &[i16], rate: f32) -> f32 {
+    // autocorrelation pitch estimate
+    let x: Vec<f32> = s.iter().map(|&v| v as f32).collect();
+    let (mut best, mut lag) = (0.0, 1);
+    for l in (rate / 800.0) as usize..(rate / 60.0) as usize {
+        let c: f32 = x.iter().zip(&x[l..]).map(|(a, b)| a * b).sum();
+        if c > best {
+            best = c;
+            lag = l;
+        }
+    }
+    rate / lag as f32
+}
+
+#[test]
+fn sung_pitch_is_right() {
+    let mut z = Zack::new();
+    z.opts.bits = 16;
+    z.opts.bpm = 60.0;
+    let s = z.say("<a3:1>[AA]").unwrap();
+    let p = pitch_of(&s[4000..12000], 22050.0);
+    assert!((p - 220.0).abs() < 3.0, "{p}");
+}
+
+#[test]
+fn vibrato_and_glide_keep_length() {
+    let mut z = Zack::new();
+    let src = "<c4:1>la <g4:1>la <r:1> <c4:1>la";
+    let plain = z.say(src).unwrap();
+    z.opts.vibrato = 0.5;
+    z.opts.glide = 80.0;
+    let wobbly = z.say(src).unwrap();
+    assert_eq!(plain.len(), wobbly.len());
+    assert_ne!(plain, wobbly);
+}
+
+#[test]
+fn glide_starts_at_previous_note() {
+    let mut z = Zack::new();
+    z.opts.bpm = 60.0;
+    z.opts.glide = 400.0;
+    z.opts.vibrato = 1.0;
+    let t = z.tokens("<a3:1>[AA] <a4:2>[AA]").unwrap();
+    let frames = zack::render::plan(&t, &z.voice, &z.opts);
+    let at = |sample: u32| {
+        let mut pos = 0;
+        frames.iter().find(|f| { pos += f.len; pos > sample }).unwrap().pitch
+    };
+    assert!((at(1000) - 220.0).abs() < 0.01, "no vibrato yet at the note start");
+    assert!((at(22060) - 220.0).abs() < 8.0, "slide begins at the old pitch");
+    assert!(at(26000) > 280.0 && at(26000) < 330.0, "halfway up");
+    // settled on the new note, wobbling within a semitone either side
+    let late: Vec<f32> = (40000..60000).step_by(500).map(at).collect();
+    let (lo, hi) = late.iter().fold((f32::MAX, 0f32), |(l, h), &p| (l.min(p), h.max(p)));
+    assert!(lo > 440.0 / 1.06 && lo < 425.0 && hi < 440.0 * 1.06 && hi > 455.0, "{lo} {hi}");
+}
+
+#[test]
+fn harmony_stacks_voices() {
+    let mut z = Zack::new();
+    let one = z.say("<c4:2>la").unwrap();
+    z.harmony = vec![0.0, 4.0, 7.0];
+    let three = z.say("<c4:2>la").unwrap();
+    assert_eq!(one.len(), three.len());
+    assert_ne!(one, three);
+    assert!(three.iter().all(|v| v.abs() <= 32000));
+}
+
+#[test]
+fn effects_keep_length() {
+    let mut z = Zack::new();
+    let src = "<c4:1>zack <e4:1>is <g4:2>here";
+    let dry = z.say(src).unwrap();
+    z.fx.reverse = true;
+    let rev = z.say(src).unwrap();
+    assert_eq!(rev, dry.iter().rev().copied().collect::<Vec<_>>());
+    z.fx = zack::Fx { stutter: Some((0.25, 1.0)), ..Default::default() };
+    let st = z.say(src).unwrap();
+    assert_eq!(st.len(), dry.len());
+    let q = (0.25 * 60.0 / 120.0 * 22050.0f64).round() as usize;
+    assert_eq!(st[..q], dry[..q]);
+    assert_eq!(st[q..2 * q], dry[..q]);
+    z.fx = zack::Fx { gate: Some(0.5), ..Default::default() };
+    let g = z.say(src).unwrap();
+    assert!(g[q * 2 + 10..q * 4 - 10].iter().all(|&v| v == 0));
+    z.fx = zack::Fx { downsample: 4, ..Default::default() };
+    let d = z.say(src).unwrap();
+    assert!(d.chunks(4).all(|c| c.iter().all(|&v| v == c[0])));
+}
+
+#[test]
+fn one_bit_output() {
+    let mut z = Zack::new();
+    z.opts.bits = 1;
+    let mut s = z.say("hello").unwrap();
+    s.sort_unstable();
+    s.dedup();
+    assert!(s.len() <= 3);
+}
+
+#[test]
+fn slices_per_word_and_syllable() {
+    let z = Zack::new();
+    let c = z.slices("Hello, big world. 42").unwrap();
+    let names: Vec<&str> = c.iter().map(|c| c.0.as_str()).collect();
+    assert_eq!(names, ["hello", "big", "world", "forty", "two"]);
+    assert!(c.iter().all(|c| c.1.len() > 1000));
+    // sung syllables keep their exact length
+    let c = z.slices("<c4:1>hel <d4:2>lo there <r:1> <e4:1>[S AA]").unwrap();
+    let names: Vec<&str> = c.iter().map(|c| c.0.as_str()).collect();
+    assert_eq!(names, ["hel", "lo-there", "saa"]);
+    assert_eq!(c[0].1.len(), 11025);
+    assert_eq!(c[1].1.len(), 22050);
+}
+
+fn midi_file(events: &[(u32, &[u8])], div: u16) -> Vec<u8> {
+    let mut trk = Vec::new();
+    for (delta, ev) in events {
+        // deltas here are always < 128 * 128
+        if *delta >= 128 {
+            trk.push(0x80 | (delta >> 7) as u8);
+        }
+        trk.push((delta & 0x7f) as u8);
+        trk.extend_from_slice(ev);
+    }
+    trk.extend_from_slice(&[0, 0xff, 0x2f, 0]);
+    let mut f = b"MThd\0\0\0\x06\0\0\0\x01".to_vec();
+    f.extend_from_slice(&div.to_be_bytes());
+    f.extend_from_slice(b"MTrk");
+    f.extend_from_slice(&(trk.len() as u32).to_be_bytes());
+    f.extend(trk);
+    f
+}
+
+#[test]
+fn midi_melody() {
+    // 100 bpm; C4 quarter, (running status) E4 half after a quarter rest, G4 eighth
+    let f = midi_file(
+        &[
+            (0, &[0xff, 0x51, 3, 0x09, 0x27, 0xc0]),
+            (0, &[0x90, 60, 100]),
+            (96, &[0x80, 60, 0]),
+            (96, &[0x90, 64, 100]),
+            (192, &[64, 0]),
+            (0, &[67, 90]),
+            (48, &[0x80, 67, 0]),
+        ],
+        96,
+    );
+    let song = zack::midi::to_markup(&f, "hel-lo [W ER1 L D]", None).unwrap();
+    assert_eq!(song.markup, "<c4:1>hel <r:1> <e4:2>lo <g4:0.5>[W ER1 L D]");
+    assert!((song.bpm.unwrap() - 100.0).abs() < 0.01);
+    // no lyrics: every note gets "la"
+    let song = zack::midi::to_markup(&f, "", None).unwrap();
+    assert_eq!(song.markup, "<c4:1>la <r:1> <e4:2>la <g4:0.5>la");
+    // and it renders to exactly 4.5 beats
+    let mut z = Zack::new();
+    z.opts.bpm = 100.0;
+    let s = z.say(&song.markup).unwrap();
+    assert_eq!(s.len(), (4.5 * 0.6 * 22050.0f64).round() as usize);
+    assert!(zack::midi::to_markup(b"nope", "", None).is_err());
+    assert!(zack::midi::to_markup(&f, "", Some(2)).is_err());
 }

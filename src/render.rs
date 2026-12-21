@@ -54,17 +54,23 @@ pub fn voice_preset(name: &str) -> Option<Voice> {
 pub struct Options {
     /// Output sample rate.
     pub rate: u32,
-    /// Output resolution in bits (2..=16). 4 is the authentic crunch.
+    /// Output resolution in bits (1..=16). 4 is the authentic crunch.
     pub bits: u8,
     /// Tempo for `<note:beats>` tags.
     pub bpm: f32,
     /// Shift all sung notes by this many semitones.
     pub transpose: f32,
+    /// Vibrato depth on sung notes, in semitones (0 = off).
+    pub vibrato: f32,
+    /// Vibrato speed in Hz.
+    pub vibrato_rate: f32,
+    /// Slide into each sung note from the previous one over this many milliseconds.
+    pub glide: f32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { rate: 22050, bits: 4, bpm: 120.0, transpose: 0.0 }
+        Options { rate: 22050, bits: 4, bpm: 120.0, transpose: 0.0, vibrato: 0.0, vibrato_rate: 5.5, glide: 0.0 }
     }
 }
 
@@ -82,6 +88,8 @@ struct Unit {
     stress: bool,
     pitch: Pitch,
     brk: Option<PauseKind>,
+    /// Which note tag this belongs to.
+    nid: u32,
 }
 
 /// One slice of sound with constant parameters.
@@ -110,17 +118,18 @@ pub fn plan(tokens: &[Token], voice: &Voice, o: &Options) -> Vec<Frame> {
     let mut note = Pitch::Speech;
     let mut drift = 0f64; // how far sung material has run past the grid, in samples
 
-    let push_phon = |units: &mut Vec<Unit>, id: usize, stress: bool, pitch: Pitch, speech: bool| {
+    let mut nid = 0u32;
+    let push_phon = |units: &mut Vec<Unit>, id: usize, stress: bool, pitch: Pitch, speech: bool, nid: u32| {
         let p = &PHONEMES[id];
         for seg in p.segs {
             let mut frames = seg.dur as usize;
             if speech && p.vowel && stress {
                 frames = (frames as f32 * 1.25).round() as usize;
             }
-            units.push(Unit { seg: *seg, frames, samples: frames as u64 * flen, vowel: p.vowel, stress, pitch, brk: None });
+            units.push(Unit { seg: *seg, frames, samples: frames as u64 * flen, vowel: p.vowel, stress, pitch, brk: None, nid });
         }
     };
-    let silence = |samples: u64, pitch: Pitch| Unit {
+    let silence = |samples: u64, pitch: Pitch, nid: u32| Unit {
         seg: PAUSE,
         frames: ((samples / flen) as usize).max(1),
         samples,
@@ -128,28 +137,29 @@ pub fn plan(tokens: &[Token], voice: &Voice, o: &Options) -> Vec<Frame> {
         stress: false,
         pitch,
         brk: None,
+        nid,
     };
 
     let mut i = 0;
     while i < tokens.len() {
         match tokens[i] {
-            Token::Word => i += 1,
+            Token::Word(_) => i += 1,
             Token::Phon { id, stress } => {
                 drift = 0.0;
-                push_phon(&mut units, id, stress, note, true);
+                push_phon(&mut units, id, stress, note, true, nid);
                 i += 1;
             }
             Token::Pause(k) => {
                 drift = 0.0;
                 let frames = if k == PauseKind::Comma { 15 } else { 30 };
-                units.push(Unit { seg: PAUSE, frames, samples: frames as u64 * flen, vowel: false, stress: false, pitch: note, brk: Some(k) });
+                units.push(Unit { seg: PAUSE, frames, samples: frames as u64 * flen, vowel: false, stress: false, pitch: note, brk: Some(k), nid });
                 i += 1;
             }
             Token::Rest(b) => {
                 let nominal = b as f64 * beat;
                 let s = (nominal - drift).round().max(0.0) as u64;
                 if s > 0 {
-                    units.push(silence(s, note));
+                    units.push(silence(s, note, nid));
                 }
                 drift += s as f64 - nominal;
                 i += 1;
@@ -159,6 +169,7 @@ pub fn plan(tokens: &[Token], voice: &Voice, o: &Options) -> Vec<Frame> {
                     Some(h) => Pitch::Fixed(h * tr),
                     None => Pitch::Speech,
                 };
+                nid += 1;
                 i += 1;
                 let Some(b) = beats else {
                     drift = 0.0;
@@ -169,8 +180,8 @@ pub fn plan(tokens: &[Token], voice: &Voice, o: &Options) -> Vec<Frame> {
                 let start = units.len();
                 while i < tokens.len() {
                     match tokens[i] {
-                        Token::Phon { id, stress } => push_phon(&mut units, id, stress, note, false),
-                        Token::Pause(_) | Token::Word => {}
+                        Token::Phon { id, stress } => push_phon(&mut units, id, stress, note, false, nid),
+                        Token::Pause(_) | Token::Word(_) => {}
                         _ => break,
                     }
                     i += 1;
@@ -189,7 +200,7 @@ pub fn plan(tokens: &[Token], voice: &Voice, o: &Options) -> Vec<Frame> {
                         others + vs
                     }
                     None if target > others => {
-                        units.push(silence(target - others, note));
+                        units.push(silence(target - others, note, nid));
                         target
                     }
                     None => others,
@@ -242,6 +253,7 @@ pub fn plan(tokens: &[Token], voice: &Voice, o: &Options) -> Vec<Frame> {
     }
 
     // ---- pitch contour, one phrase at a time
+    let mut fixed: Vec<Option<(f32, u32)>> = vec![None; frames.len()];
     let mut ui = 0;
     while ui < units.len() {
         if units[ui].brk.is_some() {
@@ -258,7 +270,10 @@ pub fn plan(tokens: &[Token], voice: &Voice, o: &Options) -> Vec<Frame> {
         for u in s..ui {
             for k in starts[u]..starts[u + 1] {
                 frames[k].pitch = match units[u].pitch {
-                    Pitch::Fixed(h) => h,
+                    Pitch::Fixed(h) => {
+                        fixed[k] = Some((h, units[u].nid));
+                        h
+                    }
                     Pitch::Speech if voice.monotone => voice.pitch,
                     Pitch::Speech => {
                         let t = (k - fs) as f32 / total;
@@ -280,6 +295,42 @@ pub fn plan(tokens: &[Token], voice: &Voice, o: &Options) -> Vec<Frame> {
             }
         }
     }
+
+    // ---- slides and vibrato on sung notes
+    if o.vibrato > 0.0 || o.glide > 0.0 {
+        let mut t = 0f64;
+        let mut t0 = 0f64;
+        let mut cur: Option<u32> = None;
+        let mut cur_hz = 0f32;
+        let mut from: Option<f32> = None;
+        for k in 0..frames.len() {
+            if let Some((h, id)) = fixed[k] {
+                if cur != Some(id) {
+                    // only slide out of a note that was still sounding
+                    from = (cur.is_some() && k > 0 && frames[k - 1].voiced).then_some(cur_hz);
+                    cur = Some(id);
+                    t0 = t;
+                }
+                cur_hz = h;
+                let dt = (t - t0) as f32;
+                let mut p = h;
+                let g = o.glide / 1000.0;
+                if let Some(f) = from {
+                    if dt < g {
+                        p = f * (h / f).powf(dt / g);
+                    }
+                }
+                if o.vibrato > 0.0 {
+                    let ramp = ((dt - 0.12) / 0.2).clamp(0.0, 1.0);
+                    p *= 2f32.powf(o.vibrato * ramp * (std::f32::consts::TAU * o.vibrato_rate * dt).sin() / 12.0);
+                }
+                frames[k].pitch = p;
+            } else {
+                cur = None;
+            }
+            t += frames[k].len as f64 / rate;
+        }
+    }
     frames
 }
 
@@ -290,7 +341,7 @@ pub fn synth(frames: &[Frame], o: &Options) -> Vec<i16> {
     let total: usize = frames.iter().map(|f| f.len as usize).sum();
     let mut out = Vec::with_capacity(total);
 
-    let bits = o.bits.clamp(2, 16) as u32;
+    let bits = o.bits.clamp(1, 16) as u32;
     let levels = ((1u32 << (bits - 1)) - 1) as f32;
 
     let mut glot = 0f32; // position inside the glottal cycle, 0..1
@@ -352,7 +403,12 @@ pub fn synth(frames: &[Frame], o: &Options) -> Vec<i16> {
                     x += namp * y;
                 }
             }
-            let q = (x.clamp(-1.0, 1.0) * levels).round() / levels;
+            let q = if bits == 1 {
+                // one bit: pure square, with a dead zone so silence stays silent
+                if x.abs() < 0.04 { 0.0 } else { 0.6 * x.signum() }
+            } else {
+                (x.clamp(-1.0, 1.0) * levels).round() / levels
+            };
             out.push((q * 29490.0) as i16);
         }
     }

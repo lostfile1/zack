@@ -13,8 +13,9 @@ pub enum PauseKind {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Token {
-    /// Start of a word (only used for printing).
-    Word,
+    /// Start of a word. The number indexes the word list from `parse_words`
+    /// (`u32::MAX` when the word came from raw phonemes).
+    Word(u32),
     Phon { id: usize, stress: bool },
     Pause(PauseKind),
     /// `<c4>`, `<c4:2>`, `<>`: set the pitch (None = back to speech) and,
@@ -50,7 +51,7 @@ pub fn note_hz(s: &str) -> Option<f32> {
         _ => {}
     }
     let oct: i32 = s[i..].parse().ok()?;
-    if !(0..=8).contains(&oct) {
+    if !(-1..=9).contains(&oct) {
         return None;
     }
     let midi = 12 * (oct + 1) + semi;
@@ -63,7 +64,8 @@ pub fn note_name(hz: f32) -> String {
     format!("{}{}", N[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1)
 }
 
-fn beats(s: &str) -> Option<f32> {
+/// "2", "0.5" or "1/4" -> beats.
+pub fn beats(s: &str) -> Option<f32> {
     let v = match s.split_once('/') {
         Some((a, b)) => a.trim().parse::<f32>().ok()? / b.trim().parse::<f32>().ok()?,
         None => s.trim().parse::<f32>().ok()?,
@@ -91,7 +93,7 @@ fn raw(body: &str, out: &mut Vec<Token>) -> Result<(), String> {
             "." => out.push(Token::Pause(PauseKind::Period)),
             "?" => out.push(Token::Pause(PauseKind::Question)),
             "!" => out.push(Token::Pause(PauseKind::Exclaim)),
-            "|" => out.push(Token::Word),
+            "|" => out.push(Token::Word(u32::MAX)),
             _ => out.extend(parse_phs(t)?.into_iter().map(|(id, stress)| Token::Phon { id, stress })),
         }
     }
@@ -100,14 +102,19 @@ fn raw(body: &str, out: &mut Vec<Token>) -> Result<(), String> {
 
 /// Parse a whole input string.
 pub fn parse(input: &str, reciter: &Reciter) -> Result<Vec<Token>, String> {
+    parse_words(input, reciter, &mut Vec::new())
+}
+
+/// Like `parse`, and also collects the spelled words that `Token::Word` points at.
+pub fn parse_words(input: &str, reciter: &Reciter, words: &mut Vec<String>) -> Result<Vec<Token>, String> {
     let mut out = Vec::new();
     let mut rest = input;
     while !rest.is_empty() {
         let Some(p) = rest.find(['[', '<']) else {
-            reciter.text(rest, &mut out);
+            reciter.text(rest, &mut out, words);
             break;
         };
-        reciter.text(&rest[..p], &mut out);
+        reciter.text(&rest[..p], &mut out, words);
         let close = if rest.as_bytes()[p] == b'[' { ']' } else { '>' };
         let end = rest[p..].find(close).ok_or_else(|| format!("missing '{close}'"))? + p;
         let body = &rest[p + 1..end];
@@ -157,7 +164,7 @@ pub fn to_markup(tokens: &[Token]) -> String {
                 s.push_str(&format!("<r:{b}>"));
                 continue;
             }
-            Token::Word => "|".to_string(),
+            Token::Word(_) => "|".to_string(),
             Token::Phon { id, stress } => format!("{}{}", PHONEMES[id].name, if stress { "1" } else { "" }),
             Token::Pause(PauseKind::Comma) => ",".into(),
             Token::Pause(PauseKind::Period) => ".".into(),

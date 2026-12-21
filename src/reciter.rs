@@ -232,16 +232,17 @@ impl Reciter {
         self.by_stem(&w).unwrap_or_else(|| self.by_rules(&w))
     }
 
-    fn push_word(&self, w: &str, out: &mut Vec<Token>) {
+    fn push_word(&self, w: &str, out: &mut Vec<Token>, words: &mut Vec<String>) {
         let phs = self.word(w);
         if phs.is_empty() {
             return;
         }
-        out.push(Token::Word);
+        out.push(Token::Word(words.len() as u32));
+        words.push(w.to_lowercase());
         out.extend(phs.into_iter().map(|(id, stress)| Token::Phon { id, stress }));
     }
 
-    fn push_number(&self, s: &str, out: &mut Vec<Token>) {
+    fn push_number(&self, s: &str, out: &mut Vec<Token>, words: &mut Vec<String>) {
         let clean = s.replace(',', "");
         let (int, frac) = match clean.split_once('.') {
             Some((a, b)) => (a, Some(b)),
@@ -250,25 +251,25 @@ impl Reciter {
         match int.parse::<u64>() {
             Ok(n) if int.len() <= 15 => {
                 for w in number_words(n) {
-                    self.push_word(&w, out);
+                    self.push_word(&w, out, words);
                 }
             }
             _ => {
                 for d in int.bytes() {
-                    self.push_word(ONES[(d - b'0') as usize], out);
+                    self.push_word(ONES[(d - b'0') as usize], out, words);
                 }
             }
         }
         if let Some(f) = frac {
-            self.push_word("point", out);
+            self.push_word("point", out, words);
             for d in f.bytes().filter(u8::is_ascii_digit) {
-                self.push_word(ONES[(d - b'0') as usize], out);
+                self.push_word(ONES[(d - b'0') as usize], out, words);
             }
         }
     }
 
     /// Turn plain text into tokens.
-    pub fn text(&self, text: &str, out: &mut Vec<Token>) {
+    pub fn text(&self, text: &str, out: &mut Vec<Token>, words: &mut Vec<String>) {
         let ch: Vec<char> = text.chars().collect();
         let mut i = 0;
         while i < ch.len() {
@@ -279,7 +280,7 @@ impl Reciter {
                     i += 1;
                 }
                 let w: String = ch[s..i].iter().collect();
-                self.push_word(&w, out);
+                self.push_word(&w, out, words);
                 continue;
             }
             if c.is_ascii_digit() {
@@ -291,7 +292,7 @@ impl Reciter {
                     i += 1;
                 }
                 let n: String = ch[s..i].iter().collect();
-                self.push_number(&n, out);
+                self.push_number(&n, out, words);
                 continue;
             }
             match c {
@@ -299,12 +300,12 @@ impl Reciter {
                 '!' => out.push(Token::Pause(PauseKind::Exclaim)),
                 '?' => out.push(Token::Pause(PauseKind::Question)),
                 ',' | ':' | '\u{2014}' | '\u{2013}' => out.push(Token::Pause(PauseKind::Comma)),
-                '&' => self.push_word("and", out),
-                '%' => self.push_word("percent", out),
-                '+' => self.push_word("plus", out),
-                '=' => self.push_word("equals", out),
-                '@' => self.push_word("at", out),
-                '$' => self.push_word("dollars", out),
+                '&' => self.push_word("and", out, words),
+                '%' => self.push_word("percent", out, words),
+                '+' => self.push_word("plus", out, words),
+                '=' => self.push_word("equals", out, words),
+                '@' => self.push_word("at", out, words),
+                '$' => self.push_word("dollars", out, words),
                 _ => {}
             }
             i += 1;
