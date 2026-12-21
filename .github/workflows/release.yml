@@ -1,7 +1,8 @@
 name: release
 
-# Push a tag like v0.6.0 to build ready-to-run downloads for Windows, macOS
-# and Linux and attach them to a GitHub release. Running it by hand builds
+# Push a tag like v0.6.0, or publish a release with a new tag on the GitHub
+# website, to build ready-to-run downloads for Windows, macOS and Linux and
+# attach them to that release. Running it by hand builds
 # everything without making a release, for checking.
 
 on:
@@ -157,4 +158,11 @@ jobs:
 
           These builds are not signed. On macOS, if the system says the file is damaged or from an unknown developer, run `xattr -dr com.apple.quarantine` on it. On Windows, choose More info, then Run anyway. See the README for where to put the plugin files.
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Zack ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # made on the website first: add the files, and these notes if it has none
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            body=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ -z "$body" ]; then gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md; fi
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Zack ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          fi
