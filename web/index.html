@@ -488,8 +488,9 @@ $("text").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey
 for (const c of document.querySelectorAll(".chip")) c.addEventListener("click", () => example(c.dataset.ex));
 addEventListener("resize", () => { if (pcm) { measure(); draw(-1); } });
 
-// Inside Claude, pages cannot start a WAV download, so the key is left out there.
-if (window.claude) $("save").hidden = true;
+// Pages shown inside another app's frame (Claude's viewer, for one) are not
+// allowed to start downloads, so the key is left out there.
+if (window.claude || window.self !== window.top) $("save").hidden = true;
 
 (async () => {
   measure();
