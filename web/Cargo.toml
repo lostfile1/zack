@@ -1,6 +1,6 @@
 [package]
 name = "zack-web"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "WebAssembly build of Zack for the browser page"
 license = "MIT"

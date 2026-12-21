@@ -7,6 +7,7 @@ text-to-speech, in the spirit of SAM (Software Automatic Mouth). It is for
 people who want that sound today: in a terminal, in a game, or in a track.
 
 - Single small binary, no dependencies, builds anywhere Rust does
+- Also runs in a web browser, as one self-contained page
 - Speaks out loud straight from the terminal, or writes ordinary WAV files
 - Voice controls: pitch, speed, mouth, throat, plus presets
 - Singing mode with note names and beat lengths, **sample-exact** so it loops
@@ -216,6 +217,22 @@ zack --bpm 160 --stutter 1/4 --downsample 3 "<c4:1>break <c4:1>it <g4:2>down"
 
 Effects run in the order downsample, stutter, gate, reverse, and never
 change the length.
+
+## Web version
+
+Zack also runs in the browser: a page where you type, press Speak, and play
+with the voice, crunch, notes, harmony and effects. It can load a MIDI
+melody and save WAV files, and nothing is sent anywhere; the synthesizer
+runs on the page itself as WebAssembly.
+
+```sh
+rustup target add wasm32-unknown-unknown    # once
+sh web/build.sh                             # makes web/dist/index.html
+```
+
+`web/dist/index.html` is a single file with everything inside it. Open it
+from disk or put it on any web host. Every push to `main` also builds it
+and puts it on the `gh-pages` branch, ready for GitHub Pages to serve.
 
 ## Use it as a library
 
